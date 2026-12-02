@@ -1,0 +1,336 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { longDate, relativeDay } from '../lib/dates'
+import { progressSummary } from '../lib/library'
+import type { Book, BookPatch, BookStatus } from '../lib/types'
+import { press, quick, spring } from '../styles/motion'
+import { BookCover } from './BookCover'
+import { Icon } from './Icon'
+import { ProgressBar } from './ProgressBar'
+import { Sheet } from './Sheet'
+
+interface Props {
+  book: Book | null
+  onClose: () => void
+  onSave: (book: Book, patch: BookPatch) => Promise<void>
+  onDelete: (book: Book) => Promise<void>
+  inReader?: boolean
+}
+
+const STATUSES: { value: BookStatus; label: string }[] = [
+  { value: 'PLANNED', label: 'Planned' },
+  { value: 'READING', label: 'Reading' },
+  { value: 'DONE', label: 'Done' },
+]
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function BookSheet({ book, onClose, onSave, onDelete, inReader = false }: Props) {
+  return (
+    <Sheet open={book !== null} onClose={onClose} label={book?.title ?? 'Book'}>
+      {book && (
+        <BookDetails
+          key={book.id}
+          book={book}
+          onSave={onSave}
+          onDelete={onDelete}
+          inReader={inReader}
+        />
+      )}
+    </Sheet>
+  )
+}
+
+type DetailProps = Omit<Props, 'book' | 'onClose'> & { book: Book }
+
+function BookDetails(props: DetailProps) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {editing ? (
+        <motion.div
+          key="edit"
+          initial={{ opacity: 0, x: 16 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 16 }}
+          transition={quick}
+        >
+          <button
+            type="button"
+            className="link-button details__back"
+            onClick={() => setEditing(false)}
+          >
+            <Icon name="back" size={16} /> Details
+          </button>
+          <BookForm
+            {...props}
+            onSave={async (book, patch) => {
+              await props.onSave(book, patch)
+              setEditing(false)
+            }}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="info"
+          initial={{ opacity: 0, x: -16 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -16 }}
+          transition={quick}
+        >
+          <BookInfo
+            book={props.book}
+            inReader={props.inReader ?? false}
+            onEdit={() => setEditing(true)}
+            onStatus={(status) => props.onSave(props.book, { status })}
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+interface InfoProps {
+  book: Book
+  inReader: boolean
+  onEdit: () => void
+  onStatus: (status: BookStatus) => Promise<void>
+}
+
+function BookInfo({ book, inReader, onEdit, onStatus }: InfoProps) {
+  const progress = book.progress
+  const [pending, setPending] = useState<BookStatus | null>(null)
+  const status = pending ?? book.status
+  const done = book.status === 'DONE'
+
+  async function change(next: BookStatus) {
+    if (next === book.status) return
+    setPending(next)
+    try {
+      await onStatus(next)
+    } finally {
+      setPending(null)
+    }
+  }
+
+  const facts: [string, string][] = [
+    ['Progress', progressSummary(book)],
+    ...(done && book.finishedAt
+      ? [['Finished', longDate(book.finishedAt)] as [string, string]]
+      : []),
+    ...(progress
+      ? [
+          [
+            'Last read',
+            `${relativeDay(progress.updatedAt)}${progress.device ? ` on ${progress.device}` : ''}`,
+          ] as [string, string],
+        ]
+      : []),
+    ['Format', book.format],
+    ['Size', formatBytes(book.sizeBytes)],
+    ['Added', longDate(book.createdAt)],
+  ]
+
+  return (
+    <div className="details">
+      <div className="details__head">
+        <motion.div
+          className="details__cover"
+          initial={{ rotate: -4, y: 8, opacity: 0 }}
+          animate={{ rotate: 0, y: 0, opacity: 1 }}
+          transition={spring}
+        >
+          <BookCover book={book} layout={false} />
+          <AnimatePresence>
+            {done && (
+              <motion.span
+                className="details__badge"
+                initial={{ scale: 0, rotate: -30 }}
+                animate={{ scale: 1, rotate: 0 }}
+                exit={{ scale: 0, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+                aria-hidden="true"
+              >
+                <Icon name="check" size={16} />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </motion.div>
+        <div className="details__titles">
+          <h2 className="details__title">{book.title}</h2>
+          {book.author && <p className="details__author">{book.author}</p>}
+          <ProgressBar
+            value={done ? 1 : (progress?.percentage ?? 0)}
+            label={`${book.title} progress`}
+          />
+        </div>
+      </div>
+
+      <div className="segmented details__shelf" role="radiogroup" aria-label="Shelf">
+        {STATUSES.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={status === option.value}
+            className="segmented__option"
+            onClick={() => void change(option.value)}
+          >
+            {status === option.value && (
+              <motion.span
+                layoutId={`shelf-${book.id}`}
+                className="segmented__thumb"
+                transition={spring}
+              />
+            )}
+            <span className="segmented__label">{option.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <dl className="details__facts">
+        {facts.map(([term, value], index) => (
+          <motion.div
+            key={term}
+            className="details__fact"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ ...spring, delay: 0.04 * index }}
+          >
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </motion.div>
+        ))}
+      </dl>
+      <div className="details__actions">
+        <button type="button" className="button button--ghost" onClick={onEdit}>
+          Edit details
+        </button>
+        <motion.button
+          type="button"
+          className={`button ${done ? 'button--ghost' : 'button--success'}`}
+          whileTap={press}
+          transition={spring}
+          disabled={pending !== null}
+          onClick={() => void change(done ? 'READING' : 'DONE')}
+        >
+          {!done && <Icon name="check" size={16} />}
+          {done ? 'Mark as unfinished' : 'Mark as finished'}
+        </motion.button>
+        {!inReader && (
+          <motion.div whileTap={press} transition={spring}>
+            <Link to={`/read/${book.id}`} state={{ book }} className="button button--primary">
+              {progress ? 'Continue reading' : 'Start reading'}
+            </Link>
+          </motion.div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function BookForm({ book, onSave, onDelete }: DetailProps) {
+  const [title, setTitle] = useState(book.title)
+  const [author, setAuthor] = useState(book.author ?? '')
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!title.trim()) return
+    setBusy(true)
+    try {
+      await onSave(book, { title: title.trim(), author: author.trim() || null })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="book-form" onSubmit={save}>
+      <p className="book-form__meta">
+        {book.format} · {formatBytes(book.sizeBytes)}
+      </p>
+      <label className="field">
+        <span className="field__label">Title</span>
+        <input
+          className="field__input"
+          value={title}
+          maxLength={500}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span className="field__label">Author</span>
+        <input
+          className="field__input"
+          value={author}
+          placeholder="Unknown"
+          maxLength={500}
+          onChange={(e) => setAuthor(e.target.value)}
+        />
+      </label>
+      <div className="book-form__actions">
+        <AnimatePresence mode="wait" initial={false}>
+          {confirming ? (
+            <motion.div
+              key="confirm"
+              className="book-form__confirm"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -8 }}
+              transition={quick}
+            >
+              <span>Removes the file and reading position from every device.</span>
+              <motion.button
+                type="button"
+                className="button button--danger"
+                whileTap={press}
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  await onDelete(book).finally(() => setBusy(false))
+                }}
+              >
+                Delete for good
+              </motion.button>
+              <button type="button" className="link-button" onClick={() => setConfirming(false)}>
+                Keep it
+              </button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="actions"
+              className="book-form__row"
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 8 }}
+              transition={quick}
+            >
+              <button
+                type="button"
+                className="button button--ghost-danger"
+                onClick={() => setConfirming(true)}
+              >
+                Delete book
+              </button>
+              <motion.button
+                type="submit"
+                className="button button--primary"
+                whileTap={press}
+                transition={spring}
+                disabled={busy || !title.trim()}
+              >
+                Save
+              </motion.button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </form>
+  )
+}
