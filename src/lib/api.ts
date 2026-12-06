@@ -1,8 +1,17 @@
 import type {
+  AddFriendResult,
   AuthResponse,
   Book,
   BookPatch,
+  Friend,
+  FriendBook,
+  FriendRequest,
+  Friends,
+  Loan,
+  Loans,
+  NewQuote,
   Progress,
+  Quote,
   ServerInfo,
   Stats,
   StatsRange,
@@ -116,6 +125,71 @@ export class ApiClient {
 
   async deleteBook(id: string): Promise<void> {
     await this.request(`/books/${id}`, { method: 'DELETE' })
+  }
+
+  listFriends(): Promise<Friends> {
+    return this.json('/friends')
+  }
+
+  async addFriend(username: string): Promise<AddFriendResult> {
+    const response = await this.request('/friends', { method: 'POST', body: { username } })
+    if (response.status === 201) {
+      return { kind: 'requested', request: (await response.json()) as FriendRequest }
+    }
+    return { kind: 'friends', friend: (await response.json()) as Friend }
+  }
+
+  acceptFriendRequest(id: string): Promise<Friend> {
+    return this.json(`/friends/requests/${id}/accept`, { method: 'POST' })
+  }
+
+  async deleteFriendRequest(id: string): Promise<void> {
+    await this.request(`/friends/requests/${id}`, { method: 'DELETE' })
+  }
+
+  async unfriend(userId: string): Promise<void> {
+    await this.request(`/friends/${userId}`, { method: 'DELETE' })
+  }
+
+  friendBooks(userId: string): Promise<FriendBook[]> {
+    return this.json(`/friends/${userId}/books`)
+  }
+
+  listLoans(): Promise<Loans> {
+    return this.json('/loans')
+  }
+
+  requestBookLoan(bookId: string): Promise<Loan> {
+    return this.json('/loans', { method: 'POST', body: { bookId } })
+  }
+
+  requestLibraryLoan(ownerId: string): Promise<Loan> {
+    return this.json('/loans', { method: 'POST', body: { ownerId } })
+  }
+
+  acceptLoan(id: string): Promise<Loan> {
+    return this.json(`/loans/${id}/accept`, { method: 'POST' })
+  }
+
+  async endLoan(id: string): Promise<void> {
+    await this.request(`/loans/${id}`, { method: 'DELETE' })
+  }
+
+  listQuotes(bookId?: string): Promise<Quote[]> {
+    const query = bookId ? `?${new URLSearchParams({ bookId }).toString()}` : ''
+    return this.json(`/quotes${query}`)
+  }
+
+  createQuote(quote: NewQuote): Promise<Quote> {
+    return this.json('/quotes', { method: 'POST', body: quote })
+  }
+
+  updateQuoteNote(id: string, note: string): Promise<Quote> {
+    return this.json(`/quotes/${id}`, { method: 'PATCH', body: { note } })
+  }
+
+  async deleteQuote(id: string): Promise<void> {
+    await this.request(`/quotes/${id}`, { method: 'DELETE' })
   }
 
   async getProgress(id: string): Promise<Progress | null> {

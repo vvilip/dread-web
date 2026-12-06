@@ -2028,3 +2028,382 @@ p {
 .pdf-frame .textLayer.selecting .endOfContent {
   top: 0;
 }
+
+/* Friends & loans */
+
+.button--small {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.badge-host {
+  position: relative;
+}
+
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.owner-badge {
+  justify-self: start;
+  align-self: start;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.details__titles .owner-badge {
+  width: fit-content;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.confirm__message {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.details__actions .confirm {
+  flex-basis: 100%;
+  justify-content: flex-start;
+}
+
+.details__actions .confirm__message {
+  text-align: left;
+}
+
+.friends-page__main {
+  max-width: 760px;
+}
+
+.add-friend__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.add-friend__field {
+  flex: 1;
+}
+
+.add-friend .field__hint {
+  margin-top: 10px;
+}
+
+.social__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.social__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.social__who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.social__who strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social__who a:hover {
+  color: var(--accent);
+}
+
+.social__who small {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.social__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.friend-library__state,
+.tile__requested {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .add-friend__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Quotes */
+
+:root {
+  --highlight: color-mix(in srgb, var(--accent) 26%, transparent);
+  --highlight-blend: multiply;
+}
+
+:root[data-theme='dark'] {
+  --highlight: color-mix(in srgb, var(--accent) 34%, transparent);
+  --highlight-blend: screen;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --highlight: color-mix(in srgb, var(--accent) 34%, transparent);
+    --highlight-blend: screen;
+  }
+}
+
+.pdf-highlights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pdf-highlight {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--highlight);
+  mix-blend-mode: var(--highlight-blend);
+}
+
+.epub-stage .quote-highlight {
+  fill: var(--highlight);
+  fill-opacity: 1;
+  mix-blend-mode: var(--highlight-blend);
+  cursor: pointer;
+}
+
+.selection-action {
+  position: fixed;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 136px;
+  height: 40px;
+  border: none;
+  border-radius: var(--pill);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.selection-action:disabled {
+  opacity: 0.7;
+}
+
+.quote-popover {
+  position: fixed;
+  z-index: 45;
+  display: grid;
+  gap: 12px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+}
+
+.quote__text {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--highlight);
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.quote-popover .quote__text {
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 16px;
+}
+
+.quote__note {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-size: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.quote__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quote__actions .confirm {
+  flex-basis: 100%;
+  justify-content: flex-start;
+}
+
+.quote__actions .confirm__message {
+  text-align: left;
+}
+
+.quote__gone {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.quote__source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.quote__source strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.quote__source time {
+  margin-left: auto;
+}
+
+.note-form {
+  display: grid;
+  gap: 6px;
+}
+
+.note-form__input {
+  height: auto;
+  min-height: 80px;
+  padding: 10px 14px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+}
+
+.note-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.quotes-page__main {
+  max-width: 760px;
+}
+
+.quotes-filter {
+  display: flex;
+  gap: 12px;
+}
+
+.quotes-filter__search {
+  flex: 1;
+}
+
+.quotes-filter__book {
+  width: min(240px, 40%);
+}
+
+.quotes-filter select {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) 50%,
+    calc(100% - 13px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+.quote-list {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quote-card {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .quotes-filter {
+    flex-direction: column;
+  }
+
+  .quotes-filter__book {
+    width: auto;
+  }
+
+  .quote-card {
+    padding: 18px;
+  }
+}

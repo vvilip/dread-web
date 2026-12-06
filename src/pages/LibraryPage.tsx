@@ -13,9 +13,11 @@ import { ApiError } from '../lib/api'
 import { renderCover } from '../lib/covers'
 import { isBookFile, titleFromFilename } from '../lib/files'
 import { booksOnShelf, continueReading, shelfCounts, type Shelf } from '../lib/library'
-import type { Book, BookPatch } from '../lib/types'
+import { pendingRequestCount, returnLoanFor } from '../lib/loans'
+import type { Book, BookPatch, Loan } from '../lib/types'
 import { useLibrary } from '../state/library'
 import { useSession } from '../state/session'
+import { useSocial } from '../state/social'
 import { useToasts } from '../state/toasts'
 import { press, spring } from '../styles/motion'
 
@@ -34,6 +36,8 @@ export function LibraryPage() {
   const { notify } = useToasts()
   const navigate = useNavigate()
   const { books, status, upsert, remove, reload } = useLibrary(client)
+  const social = useSocial(client)
+  const pending = pendingRequestCount(social.friends, social.loans)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchButton = useRef<HTMLButtonElement>(null)
   const [editing, setEditing] = useState<Book | null>(null)
@@ -179,6 +183,20 @@ export function LibraryPage() {
     }
   }
 
+  async function giveBack(loan: Loan) {
+    try {
+      await client.endLoan(loan.id)
+      setEditing(null)
+      notify(
+        loan.book ? `Returned “${loan.book.title}”` : `Returned ${loan.owner.username}'s library`,
+      )
+    } catch (error) {
+      notify(error instanceof ApiError ? error.message : 'Could not return the book', 'error')
+    } finally {
+      await Promise.all([reload(), social.reload()])
+    }
+  }
+
   async function handleSignOut() {
     await client.logout().catch(() => undefined)
     signOut()
@@ -222,6 +240,22 @@ export function LibraryPage() {
           hidden
           onChange={onPick}
         />
+        <motion.div whileTap={press} transition={spring}>
+          <Link
+            to="/friends"
+            className="icon-button badge-host"
+            aria-label={pending > 0 ? `Friends, ${pending} pending` : 'Friends'}
+            title="Friends"
+          >
+            <Icon name="users" />
+            {pending > 0 && <span className="badge">{pending}</span>}
+          </Link>
+        </motion.div>
+        <motion.div whileTap={press} transition={spring}>
+          <Link to="/quotes" className="icon-button" aria-label="Quotes" title="Quotes">
+            <Icon name="quote" />
+          </Link>
+        </motion.div>
         <motion.div whileTap={press} transition={spring}>
           <Link to="/stats" className="icon-button" aria-label="Statistics" title="Statistics">
             <Icon name="chart" />
@@ -317,7 +351,14 @@ export function LibraryPage() {
       </AnimatePresence>
 
       <UploadTray items={uploads} />
-      <BookSheet book={editing} onClose={() => setEditing(null)} onSave={save} onDelete={destroy} />
+      <BookSheet
+        book={editing}
+        onClose={() => setEditing(null)}
+        onSave={save}
+        onDelete={destroy}
+        returnLoan={editing ? returnLoanFor(editing, social.loans) : null}
+        onReturn={giveBack}
+      />
     </div>
   )
 }

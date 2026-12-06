@@ -3,9 +3,11 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { longDate, relativeDay } from '../lib/dates'
 import { progressSummary } from '../lib/library'
-import type { Book, BookPatch, BookStatus } from '../lib/types'
+import { returnMessage } from '../lib/loans'
+import type { Book, BookPatch, BookStatus, Loan } from '../lib/types'
 import { press, quick, spring } from '../styles/motion'
 import { BookCover } from './BookCover'
+import { ConfirmAction } from './ConfirmAction'
 import { Icon } from './Icon'
 import { ProgressBar } from './ProgressBar'
 import { Sheet } from './Sheet'
@@ -16,6 +18,8 @@ interface Props {
   onSave: (book: Book, patch: BookPatch) => Promise<void>
   onDelete: (book: Book) => Promise<void>
   inReader?: boolean
+  returnLoan?: Loan | null
+  onReturn?: (loan: Loan) => Promise<void>
 }
 
 const STATUSES: { value: BookStatus; label: string }[] = [
@@ -29,7 +33,15 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function BookSheet({ book, onClose, onSave, onDelete, inReader = false }: Props) {
+export function BookSheet({
+  book,
+  onClose,
+  onSave,
+  onDelete,
+  inReader = false,
+  returnLoan = null,
+  onReturn,
+}: Props) {
   return (
     <Sheet open={book !== null} onClose={onClose} label={book?.title ?? 'Book'}>
       {book && (
@@ -39,6 +51,8 @@ export function BookSheet({ book, onClose, onSave, onDelete, inReader = false }:
           onSave={onSave}
           onDelete={onDelete}
           inReader={inReader}
+          returnLoan={returnLoan}
+          onReturn={onReturn}
         />
       )}
     </Sheet>
@@ -85,6 +99,8 @@ function BookDetails(props: DetailProps) {
           <BookInfo
             book={props.book}
             inReader={props.inReader ?? false}
+            returnLoan={props.returnLoan ?? null}
+            onReturn={props.onReturn}
             onEdit={() => setEditing(true)}
             onStatus={(status) => props.onSave(props.book, { status })}
           />
@@ -97,11 +113,13 @@ function BookDetails(props: DetailProps) {
 interface InfoProps {
   book: Book
   inReader: boolean
+  returnLoan: Loan | null
+  onReturn?: (loan: Loan) => Promise<void>
   onEdit: () => void
   onStatus: (status: BookStatus) => Promise<void>
 }
 
-function BookInfo({ book, inReader, onEdit, onStatus }: InfoProps) {
+function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onStatus }: InfoProps) {
   const progress = book.progress
   const [pending, setPending] = useState<BookStatus | null>(null)
   const status = pending ?? book.status
@@ -163,6 +181,7 @@ function BookInfo({ book, inReader, onEdit, onStatus }: InfoProps) {
         <div className="details__titles">
           <h2 className="details__title">{book.title}</h2>
           {book.author && <p className="details__author">{book.author}</p>}
+          {book.owner && <p className="owner-badge">from {book.owner.username}</p>}
           <ProgressBar
             value={done ? 1 : (progress?.percentage ?? 0)}
             label={`${book.title} progress`}
@@ -207,9 +226,22 @@ function BookInfo({ book, inReader, onEdit, onStatus }: InfoProps) {
         ))}
       </dl>
       <div className="details__actions">
-        <button type="button" className="button button--ghost" onClick={onEdit}>
-          Edit details
-        </button>
+        {book.owner ? (
+          returnLoan &&
+          onReturn && (
+            <ConfirmAction
+              label="Return"
+              confirmLabel="Yes, return"
+              message={returnMessage(returnLoan)}
+              className="button button--ghost"
+              onConfirm={() => onReturn(returnLoan)}
+            />
+          )
+        ) : (
+          <button type="button" className="button button--ghost" onClick={onEdit}>
+            Edit details
+          </button>
+        )}
         <motion.button
           type="button"
           className={`button ${done ? 'button--ghost' : 'button--success'}`}

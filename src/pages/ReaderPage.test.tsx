@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReaderViewProps } from '../reader/types'
 import { saveSession } from '../lib/session'
 import type { Progress } from '../lib/types'
-import { aBook, aProgress } from '../test/fixtures'
+import { aBook, aProgress, aQuote } from '../test/fixtures'
+import { serveQuotes } from '../test/quotes'
 import { renderAt } from '../test/render'
 import { BASE, server, setupMockServer } from '../test/server'
 import { ReaderPage } from './ReaderPage'
@@ -41,8 +42,8 @@ function serveBook(progress: Progress | null, onPut?: (body: Progress) => Respon
   return puts
 }
 
-function renderReader() {
-  return renderAt('/read/b1', {
+function renderReader(path = '/read/b1') {
+  return renderAt(path, {
     '/read/:id': <ReaderPage />,
     '/': <p>library home</p>,
   })
@@ -244,5 +245,157 @@ describe('ReaderPage', () => {
       timeout: 4000,
     })
     expect(puts.find((p) => p.locator === 'page:80')).toMatchObject({ jumped: true })
+  })
+
+  describe('quotes', () => {
+    const rect = { top: 100, bottom: 120, left: 40, right: 200 }
+    const fear = aQuote({ id: 'q1', anchor: 'pdf:12:0-24', note: 'for the fridge' })
+
+    function select(clear = vi.fn()) {
+      act(() => {
+        viewProps.current?.onSelection({
+          text: 'Fear is the mind-killer.',
+          anchor: 'pdf:3:5-29',
+          page: 3,
+          rect,
+          clear,
+        })
+      })
+      return clear
+    }
+
+    it('loads the quotes of this book into the view', async () => {
+      serveBook(null)
+      const state = serveQuotes([fear])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      await waitFor(() => expect(viewProps.current?.quotes.map((q) => q.id)).toEqual(['q1']))
+      expect(state.lastQuery).toBe('b1')
+    })
+
+    it('saves the selected text as a quote and highlights it', async () => {
+      serveBook(null)
+      const state = serveQuotes([])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      act(() => {
+        viewProps.current?.onLocation({
+          locator: 'page:3',
+          percentage: 0.03,
+          page: 3,
+          totalPages: 100,
+        })
+      })
+      const clear = select()
+      await userEvent.click(screen.getByRole('button', { name: 'Save quote' }))
+      await waitFor(() => expect(viewProps.current?.quotes).toHaveLength(1))
+      expect(state.calls).toEqual([
+        `create ${JSON.stringify({
+          bookId: 'b1',
+          text: 'Fear is the mind-killer.',
+          anchor: 'pdf:3:5-29',
+          page: 3,
+          percentage: 0.03,
+        })}`,
+      ])
+      expect(viewProps.current?.quotes[0]?.anchor).toBe('pdf:3:5-29')
+      expect(clear).toHaveBeenCalled()
+      expect(await screen.findByText('Quote saved')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Save quote' })).not.toBeInTheDocument(),
+      )
+    })
+
+    it('hides the save action when the selection goes away', async () => {
+      serveBook(null)
+      serveQuotes([])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      select()
+      expect(screen.getByRole('button', { name: 'Save quote' })).toBeInTheDocument()
+      act(() => viewProps.current?.onSelection(null))
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Save quote' })).not.toBeInTheDocument(),
+      )
+    })
+
+    it('opens a highlight to edit its note', async () => {
+      serveBook(null)
+      const state = serveQuotes([fear])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      await waitFor(() => expect(viewProps.current?.quotes).toHaveLength(1))
+      act(() => viewProps.current?.onQuoteOpen('q1', rect))
+      const popover = await screen.findByRole('dialog', { name: 'Quote' })
+      expect(within(popover).getByText('Fear is the mind-killer.')).toBeInTheDocument()
+      expect(within(popover).getByText('for the fridge')).toBeInTheDocument()
+      await userEvent.click(within(popover).getByRole('button', { name: 'Edit note' }))
+      const field = within(popover).getByLabelText('Note')
+      await userEvent.clear(field)
+      await userEvent.type(field, 'mantra')
+      await userEvent.click(within(popover).getByRole('button', { name: 'Save note' }))
+      expect(await within(popover).findByText('mantra')).toBeInTheDocument()
+      expect(state.calls).toEqual(['note q1 "mantra"'])
+      expect(viewProps.current?.quotes[0]?.note).toBe('mantra')
+    })
+
+    it('deletes a highlight from its popover', async () => {
+      serveBook(null)
+      const state = serveQuotes([fear])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      await waitFor(() => expect(viewProps.current?.quotes).toHaveLength(1))
+      act(() => viewProps.current?.onQuoteOpen('q1', rect))
+      const popover = await screen.findByRole('dialog', { name: 'Quote' })
+      await userEvent.click(within(popover).getByRole('button', { name: 'Delete' }))
+      await userEvent.click(await within(popover).findByRole('button', { name: 'Yes, delete' }))
+      await waitFor(() => expect(viewProps.current?.quotes).toHaveLength(0))
+      expect(state.calls).toEqual(['delete q1'])
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Quote' })).not.toBeInTheDocument(),
+      )
+    })
+
+    it('copies a highlight and closes the popover with Escape without leaving', async () => {
+      const user = userEvent.setup()
+      serveBook(null)
+      serveQuotes([fear])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      await waitFor(() => expect(viewProps.current?.quotes).toHaveLength(1))
+      act(() => viewProps.current?.onQuoteOpen('q1', rect))
+      const popover = await screen.findByRole('dialog', { name: 'Quote' })
+      await user.click(within(popover).getByRole('button', { name: 'Copy' }))
+      expect(await navigator.clipboard.readText()).toBe(
+        '“Fear is the mind-killer.”\n— Dune, Frank Herbert',
+      )
+      await user.keyboard('{Escape}')
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Quote' })).not.toBeInTheDocument(),
+      )
+      expect(screen.queryByText('library home')).not.toBeInTheDocument()
+    })
+
+    it('jumps to the quote from a deep link', async () => {
+      serveBook(aProgress({ locator: 'page:2' }))
+      serveQuotes([fear])
+      renderReader('/read/b1?quote=q1')
+      await screen.findByTestId('pdf-view')
+      act(() => viewProps.current?.onReady())
+      await waitFor(() =>
+        expect(screen.getByTestId('pdf-view')).toHaveTextContent('jump:pdf:12:0-24'),
+      )
+    })
+
+    it('links to the quotes of this book', async () => {
+      serveBook(null)
+      serveQuotes([])
+      renderReader()
+      await screen.findByTestId('pdf-view')
+      expect(screen.getByRole('link', { name: 'Quotes from this book' })).toHaveAttribute(
+        'href',
+        '/quotes?book=b1',
+      )
+    })
   })
 })

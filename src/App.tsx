@@ -2,7 +2,10 @@ import { LayoutGroup, MotionConfig } from 'motion/react'
 import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ConnectPage } from './pages/ConnectPage'
+import { FriendLibraryPage } from './pages/FriendLibraryPage'
+import { FriendsPage } from './pages/FriendsPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { QuotesPage } from './pages/QuotesPage'
 import { ReaderPage } from './pages/ReaderPage'
 import { StatsPage } from './pages/StatsPage'
 import { SessionProvider, useSession } from './state/session'
@@ -57,6 +60,30 @@ export default function App() {
                     element={
                       <RequireSession>
                         <StatsPage />
+                      </RequireSession>
+                    }
+                  />
+                  <Route
+                    path="/quotes"
+                    element={
+                      <RequireSession>
+                        <QuotesPage />
+                      </RequireSession>
+                    }
+                  />
+                  <Route
+                    path="/friends"
+                    element={
+                      <RequireSession>
+                        <FriendsPage />
+                      </RequireSession>
+                    }
+                  />
+                  <Route
+                    path="/friends/:userId"
+                    element={
+                      <RequireSession>
+                        <FriendLibraryPage />
                       </RequireSession>
                     }
                   />

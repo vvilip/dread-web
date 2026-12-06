@@ -53,6 +53,12 @@ export function AccountMenu({ username, onSignOut }: Props) {
           >
             <p className="menu__user">Signed in as {username}</p>
             <ThemePicker value={theme} onChange={(value: ThemePreference) => setTheme(value)} />
+            <Link to="/friends" className="menu__item" onClick={() => setOpen(false)}>
+              Friends
+            </Link>
+            <Link to="/quotes" className="menu__item" onClick={() => setOpen(false)}>
+              Quotes
+            </Link>
             <Link to="/stats" className="menu__item" onClick={() => setOpen(false)}>
               Reading stats
             </Link>

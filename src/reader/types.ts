@@ -1,4 +1,6 @@
+import type { Quote } from '../lib/types'
 import type { ThemePreference } from '../state/settings'
+import type { Box } from './placement'
 
 export interface ReaderLocation {
   locator: string
@@ -22,4 +24,15 @@ export interface ReaderViewProps {
   onLocation: (location: ReaderLocation) => void
   onReady: () => void
   onTapCenter: () => void
+  quotes: Quote[]
+  onSelection: (selection: ReaderSelection | null) => void
+  onQuoteOpen: (id: string, rect: Box) => void
+}
+
+export interface ReaderSelection {
+  text: string
+  anchor: string
+  page?: number
+  rect: Box
+  clear: () => void
 }

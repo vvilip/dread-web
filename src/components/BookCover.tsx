@@ -1,12 +1,12 @@
 import { motion } from 'motion/react'
 import { coverStyle } from '../lib/coverStyle'
-import type { Book } from '../lib/types'
+import type { CoverBook } from '../lib/types'
 import { useSession } from '../state/session'
 import { useCoverUrl } from '../state/covers'
 import { softSpring } from '../styles/motion'
 
 interface Props {
-  book: Book
+  book: CoverBook
   size?: 'tile' | 'hero'
   layout?: boolean
 }

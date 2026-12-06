@@ -6,6 +6,9 @@ The web client of **dread**: a self-hosted reader for PDFs and EPUBs. It keeps y
 
 - **Library**: cover grid, a "continue reading" hero for the last unfinished book, search by title or author, and upload by drag and drop or file picker with live progress. Covers are rendered in the browser (first PDF page, or the EPUB's cover image) and uploaded with the book. Books without a cover get a generated typographic cover.
 - **Reader**: PDFs via pdf.js (page transitions, fit to width, swipe, tap zones, arrow keys / space / Home / End) and EPUBs via epub.js (paginated, adjustable text size). The bars hide on their own, and a scrubber at the bottom jumps to any page or percentage.
+- **Quotes**: select text in the reader (PDF or EPUB) and choose "Save quote". Saved quotes show up as highlights in the book, can carry a note and are private to you. The quotes page (`/quotes`) lists them all, each with a link back to the passage in the book.
+- **Friends**: add friends by their exact username (request and accept) and browse a friend's library (`/friends`, `/friends/:id`).
+- **Loans**: ask to borrow a single book or a friend's whole library, including books they add later. The owner can accept, decline or revoke a loan. Borrowers read with their own reading progress.
 - **Themes**: Auto (follows the system), Light, Sepia, Dark.
 - **Sync**: the reading position is restored when you open a book and saved 1.5 s after you stop turning pages. Saves that fail offline wait in `localStorage` and are sent once you're back online. If another device saved a newer position, the reader jumps there and shows a toast ("Synced from iPhone – page 42").
 - **Motion**: the cover morphs into the reader, buttons spring on press, and the grid, progress bars and toasts animate. Users who set `prefers-reduced-motion` get none of this.
@@ -54,7 +57,7 @@ Because the browser talks to the same origin, CORS doesn't apply when you deploy
 src/
   lib/        framework-free logic: API client, sync queue, locators, filtering, session, covers
   state/      React providers and hooks (session, settings, toasts, library, covers, sync)
-  pages/      ConnectPage, LibraryPage, ReaderPage
+  pages/      ConnectPage, LibraryPage, ReaderPage, QuotesPage, FriendsPage, FriendLibraryPage
   components/ covers, tiles, sheets, menus, progress bars
   reader/     PdfView, EpubView, reader chrome
   styles/     global.css (design tokens) and motion presets

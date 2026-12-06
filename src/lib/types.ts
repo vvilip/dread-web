@@ -43,6 +43,7 @@ export interface Book {
   createdAt: string
   updatedAt: string
   progress: Progress | null
+  owner: User | null
 }
 
 export interface BookPatch {
@@ -80,4 +81,82 @@ export interface Stats extends StatsRange {
   totals: { books: number; planned: number; reading: number; done: number; pagesRead: number }
   days: StatsDay[]
   books: StatsBook[]
+}
+
+export interface Friend extends User {
+  since: string
+}
+
+export interface FriendRequest {
+  id: string
+  user: User
+  createdAt: string
+}
+
+export interface Friends {
+  friends: Friend[]
+  incoming: FriendRequest[]
+  outgoing: FriendRequest[]
+}
+
+export type BookAccess = 'NONE' | 'REQUESTED' | 'BORROWED'
+
+export interface CoverBook {
+  id: string
+  title: string
+  author: string | null
+  format: BookFormat
+  hasCover: boolean
+  updatedAt?: string
+}
+
+export interface FriendBook extends CoverBook {
+  pageCount: number | null
+  access: BookAccess
+}
+
+export type LoanBook = Omit<CoverBook, 'updatedAt'>
+
+export type LoanStatus = 'PENDING' | 'ACTIVE'
+
+export interface Loan {
+  id: string
+  owner: User
+  borrower: User
+  book: LoanBook | null
+  status: LoanStatus
+  createdAt: string
+  acceptedAt: string | null
+}
+
+export interface Loans {
+  incoming: Loan[]
+  outgoing: Loan[]
+}
+
+export type AddFriendResult =
+  { kind: 'requested'; request: FriendRequest } | { kind: 'friends'; friend: Friend }
+
+export interface Quote {
+  id: string
+  bookId: string | null
+  bookTitle: string
+  bookAuthor: string | null
+  text: string
+  note: string | null
+  anchor: string
+  page: number | null
+  percentage: number | null
+  readable: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface NewQuote {
+  bookId: string
+  text: string
+  anchor: string
+  page?: number
+  percentage?: number
+  note?: string
 }

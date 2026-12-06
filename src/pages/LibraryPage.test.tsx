@@ -4,9 +4,10 @@ import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveSession } from '../lib/session'
 import type { Book } from '../lib/types'
-import { aBook, aProgress } from '../test/fixtures'
+import { aBook, aFriendRequest, aLoan, aProgress, bob, phil } from '../test/fixtures'
 import { renderAt } from '../test/render'
 import { BASE, server, setupMockServer } from '../test/server'
+import { serveSocial } from '../test/social'
 import { LibraryPage } from './LibraryPage'
 
 vi.mock('../lib/covers', () => ({ renderCover: vi.fn(async () => null) }))
@@ -63,6 +64,7 @@ function renderLibrary() {
     '/': <LibraryPage />,
     '/read/:id': <p>reader open</p>,
     '/connect': <p>connect page</p>,
+    '/friends': <p>friends page</p>,
   })
 }
 
@@ -281,5 +283,97 @@ describe('LibraryPage', () => {
       'href',
       '/stats',
     )
+  })
+
+  it('links to the quotes from the top bar and the account menu', async () => {
+    serveBooks([])
+    renderLibrary()
+    expect(await screen.findByRole('link', { name: 'Quotes' })).toHaveAttribute('href', '/quotes')
+    await userEvent.click(screen.getByRole('button', { name: 'Account and settings' }))
+    expect(screen.getAllByRole('link', { name: 'Quotes' })).toHaveLength(2)
+  })
+
+  describe('friends and borrowed books', () => {
+    const borrowed = aBook({ id: 'lent', title: 'Hyperion', owner: bob })
+
+    it('links to friends with a badge for pending requests', async () => {
+      serveBooks([dune])
+      serveSocial({
+        friends: { friends: [], incoming: [aFriendRequest()], outgoing: [] },
+        loans: { incoming: [aLoan(), aLoan({ status: 'ACTIVE' })], outgoing: [] },
+      })
+      renderLibrary()
+      const link = await screen.findByRole('link', { name: 'Friends, 2 pending' })
+      expect(link).toHaveAttribute('href', '/friends')
+      expect(within(link).getByText('2')).toBeInTheDocument()
+    })
+
+    it('links to friends from the account menu', async () => {
+      serveBooks([])
+      renderLibrary()
+      expect(await screen.findByRole('link', { name: 'Friends' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Account and settings' }))
+      expect(screen.getAllByRole('link', { name: 'Friends' })).toHaveLength(2)
+    })
+
+    it('marks borrowed books with their owner', async () => {
+      serveBooks([dune, borrowed])
+      renderLibrary()
+      const shelf = await screen.findByRole('list', { name: 'Books' })
+      expect(within(shelf).getByText('from bob')).toBeInTheDocument()
+      expect(within(shelf).getAllByText(/^from /)).toHaveLength(1)
+    })
+
+    it('offers return instead of editing for a borrowed book', async () => {
+      serveBooks([borrowed])
+      const social = serveSocial({
+        loans: {
+          incoming: [],
+          outgoing: [
+            aLoan({
+              id: 'l1',
+              owner: bob,
+              borrower: phil,
+              book: { ...borrowed, format: 'PDF' },
+              status: 'ACTIVE',
+            }),
+          ],
+        },
+      })
+      renderLibrary()
+      await userEvent.click(await screen.findByRole('button', { name: 'Details for Hyperion' }))
+      const dialog = screen.getByRole('dialog', { name: 'Hyperion' })
+      expect(within(dialog).getByText('from bob')).toBeInTheDocument()
+      expect(within(dialog).queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument()
+      expect(within(dialog).getByRole('radiogroup', { name: 'Shelf' })).toBeInTheDocument()
+      await userEvent.click(await within(dialog).findByRole('button', { name: 'Return' }))
+      expect(
+        await within(dialog).findByText('“Hyperion” leaves your library. Your progress is kept.'),
+      ).toBeInTheDocument()
+      server.use(http.get(`${BASE}/api/books`, () => HttpResponse.json([])))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, return' }))
+      await waitFor(() => expect(social.calls).toEqual(['end-loan l1']))
+      expect(await screen.findByText('Your library is empty')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('warns that returning a whole-library loan returns every book of that owner', async () => {
+      serveBooks([borrowed])
+      serveSocial({
+        loans: {
+          incoming: [],
+          outgoing: [aLoan({ owner: bob, borrower: phil, book: null, status: 'ACTIVE' })],
+        },
+      })
+      renderLibrary()
+      await userEvent.click(await screen.findByRole('button', { name: 'Details for Hyperion' }))
+      const dialog = screen.getByRole('dialog', { name: 'Hyperion' })
+      await userEvent.click(await within(dialog).findByRole('button', { name: 'Return' }))
+      expect(
+        await within(dialog).findByText(
+          'Returns every book you borrowed from bob. Your progress is kept.',
+        ),
+      ).toBeInTheDocument()
+    })
   })
 })

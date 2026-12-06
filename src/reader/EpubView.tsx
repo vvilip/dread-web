@@ -1,13 +1,26 @@
-import ePub, { type Book as EpubBook, type Rendition } from 'epubjs'
+import ePub, { type Book as EpubBook, type Contents, type Rendition } from 'epubjs'
 import { useEffect, useRef, useState } from 'react'
 import { resolvedTheme } from '../state/settings'
 import { EPUB_THEMES, epubThemeRules, type EpubThemeName } from './epubThemes'
+import type { Box } from './placement'
 import type { ReaderViewProps } from './types'
 
 const SWIPE_DISTANCE = 50
+const HIGHLIGHT_CLASS = 'quote-highlight'
 
 interface RelocatedLocation {
   start: { cfi: string; percentage: number }
+}
+
+function frameOffset(contents: Contents): { top: number; left: number } {
+  const frame = contents.window.frameElement?.getBoundingClientRect()
+  return { top: frame?.top ?? 0, left: frame?.left ?? 0 }
+}
+
+function selectedText(event: Event): string {
+  const target = event.target
+  const doc = target instanceof Node ? (target.ownerDocument ?? (target as Document)) : null
+  return doc?.getSelection()?.toString().trim() ?? ''
 }
 
 export function EpubView({
@@ -19,16 +32,22 @@ export function EpubView({
   onLocation,
   onReady,
   onTapCenter,
+  quotes,
+  onSelection,
+  onQuoteOpen,
 }: ReaderViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const [book, setBook] = useState<EpubBook | null>(null)
   const [rendition, setRendition] = useState<Rendition | null>(null)
   const [locationsReady, setLocationsReady] = useState(false)
-  const callbacks = useRef({ onLocation, onReady, onTapCenter })
+  const callbacks = useRef({ onLocation, onReady, onTapCenter, onSelection, onQuoteOpen })
+  const quoteIds = useRef(new Map<string, string>())
+  const highlighted = useRef(new Set<string>())
+  const markHit = useRef(false)
 
   useEffect(() => {
-    callbacks.current = { onLocation, onReady, onTapCenter }
-  }, [onLocation, onReady, onTapCenter])
+    callbacks.current = { onLocation, onReady, onTapCenter, onSelection, onQuoteOpen }
+  }, [onLocation, onReady, onTapCenter, onSelection, onQuoteOpen])
 
   useEffect(() => {
     const element = host.current
@@ -46,6 +65,8 @@ export function EpubView({
     }
     let locationsLoaded = false
     let touchX: number | null = null
+    let selecting = false
+    highlighted.current = new Set()
 
     let currentCfi: string | null = null
     const report = (cfi: string, fallbackPercentage: number) => {
@@ -67,22 +88,61 @@ export function EpubView({
       })
     }
 
-    view.on('relocated', (location: RelocatedLocation) =>
-      report(location.start.cfi, location.start.percentage),
-    )
+    const clearSelection = () => {
+      if (!selecting) return
+      selecting = false
+      callbacks.current.onSelection(null)
+    }
+
+    view.on('relocated', (location: RelocatedLocation) => {
+      clearSelection()
+      report(location.start.cfi, location.start.percentage)
+    })
+    view.on('selected', (cfiRange: string, contents: Contents) => {
+      const range = contents.window.getSelection()?.getRangeAt(0)
+      const text = range?.toString().replace(/\s+/g, ' ').trim()
+      if (!range || !text) return
+      const rect = range.getBoundingClientRect()
+      const offset = frameOffset(contents)
+      selecting = true
+      callbacks.current.onSelection({
+        text,
+        anchor: cfiRange,
+        rect: {
+          top: rect.top + offset.top,
+          bottom: rect.bottom + offset.top,
+          left: rect.left + offset.left,
+          right: rect.right + offset.left,
+        },
+        clear: () => contents.window.getSelection()?.removeAllRanges(),
+      })
+    })
+    view.hooks.content.register((contents: Contents) => {
+      contents.document.addEventListener('selectionchange', () => {
+        if (contents.window.getSelection()?.isCollapsed ?? true) clearSelection()
+      })
+    })
     view.on('click', (event: MouseEvent) => {
-      const width = element.clientWidth || 1
-      const x = (event.clientX % width) / width
-      if (x < 0.25) void view.prev()
-      else if (x > 0.75) void view.next()
-      else callbacks.current.onTapCenter()
+      markHit.current = false
+      if (selectedText(event)) return
+      window.setTimeout(() => {
+        if (markHit.current) {
+          markHit.current = false
+          return
+        }
+        const width = element.clientWidth || 1
+        const x = (event.clientX % width) / width
+        if (x < 0.25) void view.prev()
+        else if (x > 0.75) void view.next()
+        else callbacks.current.onTapCenter()
+      })
     })
     view.on('touchstart', (event: TouchEvent) => {
       touchX = event.changedTouches[0]?.screenX ?? null
     })
     view.on('touchend', (event: TouchEvent) => {
       const endX = event.changedTouches[0]?.screenX
-      if (touchX === null || endX === undefined) return
+      if (touchX === null || endX === undefined || selectedText(event)) return
       const delta = endX - touchX
       touchX = null
       if (delta < -SWIPE_DISTANCE) void view.next()
@@ -122,6 +182,37 @@ export function EpubView({
       epub.destroy()
     }
   }, [data, initialLocator])
+
+  useEffect(() => {
+    if (!rendition) return
+    const wanted = new Map<string, string>()
+    for (const quote of quotes) {
+      if (quote.anchor.startsWith('epubcfi(')) wanted.set(quote.anchor, quote.id)
+    }
+    quoteIds.current = wanted
+    for (const cfi of highlighted.current) {
+      if (wanted.has(cfi)) continue
+      rendition.annotations.remove(cfi, 'highlight')
+      highlighted.current.delete(cfi)
+    }
+    for (const cfi of wanted.keys()) {
+      if (highlighted.current.has(cfi)) continue
+      highlighted.current.add(cfi)
+      rendition.annotations.highlight(
+        cfi,
+        {},
+        (event: Event) => {
+          const id = quoteIds.current.get(cfi)
+          if (event.type !== 'click' || !id) return
+          markHit.current = true
+          const mark = event.currentTarget
+          const rect: Box | null = mark instanceof Element ? mark.getBoundingClientRect() : null
+          if (rect) callbacks.current.onQuoteOpen(id, rect)
+        },
+        HIGHLIGHT_CLASS,
+      )
+    }
+  }, [rendition, quotes])
 
   useEffect(() => {
     if (!rendition) return

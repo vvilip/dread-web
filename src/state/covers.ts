@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { ApiClient } from '../lib/api'
-import type { Book } from '../lib/types'
+import type { CoverBook } from '../lib/types'
 
 const cache = new Map<string, Promise<string | null>>()
 
-function cacheKey(book: Book) {
-  return `${book.id}:${book.updatedAt}`
+function cacheKey(book: CoverBook) {
+  return `${book.id}:${book.updatedAt ?? ''}`
 }
 
-export function useCoverUrl(client: ApiClient, book: Book): string | null {
+export function useCoverUrl(client: ApiClient, book: CoverBook): string | null {
   const [url, setUrl] = useState<string | null>(null)
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { BASE, server, setupMockServer } from '../test/server'
-import { aBook, aProgress } from '../test/fixtures'
+import { aBook, aFriend, aFriendRequest, aLoan, aProgress, aQuote } from '../test/fixtures'
 import { ApiClient, ApiError } from './api'
 
 setupMockServer()
@@ -193,6 +193,110 @@ describe('ApiClient', () => {
   })
 })
 
+describe('ApiClient friends', () => {
+  it('lists friends and requests', async () => {
+    const body = { friends: [aFriend()], incoming: [aFriendRequest()], outgoing: [] }
+    server.use(http.get(`${BASE}/api/friends`, () => HttpResponse.json(body)))
+    expect(await client().listFriends()).toEqual(body)
+  })
+
+  it('reports a sent friend request', async () => {
+    const request = aFriendRequest({ user: { id: 'u2', username: 'bob' } })
+    server.use(
+      http.post(`${BASE}/api/friends`, async ({ request: req }) => {
+        expect(await req.json()).toEqual({ username: 'bob' })
+        return HttpResponse.json(request, { status: 201 })
+      }),
+    )
+    expect(await client().addFriend('bob')).toEqual({ kind: 'requested', request })
+  })
+
+  it('reports an immediate friendship when they had already asked', async () => {
+    const friend = aFriend({ username: 'bob' })
+    server.use(http.post(`${BASE}/api/friends`, () => HttpResponse.json(friend, { status: 200 })))
+    expect(await client().addFriend('bob')).toEqual({ kind: 'friends', friend })
+  })
+
+  it('accepts, declines and unfriends', async () => {
+    const calls: string[] = []
+    server.use(
+      http.post(`${BASE}/api/friends/requests/r1/accept`, () => {
+        calls.push('accept')
+        return HttpResponse.json(aFriend())
+      }),
+      http.delete(`${BASE}/api/friends/requests/r1`, () => {
+        calls.push('decline')
+        return new HttpResponse(null, { status: 204 })
+      }),
+      http.delete(`${BASE}/api/friends/u2`, () => {
+        calls.push('unfriend')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await client().acceptFriendRequest('r1')
+    await client().deleteFriendRequest('r1')
+    await client().unfriend('u2')
+    expect(calls).toEqual(['accept', 'decline', 'unfriend'])
+  })
+
+  it("lists a friend's books", async () => {
+    server.use(
+      http.get(`${BASE}/api/friends/u2/books`, () =>
+        HttpResponse.json([
+          {
+            id: 'b1',
+            title: 'Dune',
+            author: null,
+            format: 'EPUB',
+            hasCover: false,
+            pageCount: null,
+            access: 'NONE',
+          },
+        ]),
+      ),
+    )
+    expect((await client().friendBooks('u2'))[0]?.access).toBe('NONE')
+  })
+})
+
+describe('ApiClient loans', () => {
+  it('lists loans', async () => {
+    const body = { incoming: [aLoan()], outgoing: [] }
+    server.use(http.get(`${BASE}/api/loans`, () => HttpResponse.json(body)))
+    expect(await client().listLoans()).toEqual(body)
+  })
+
+  it('requests a single book or a whole library', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.post(`${BASE}/api/loans`, async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json(aLoan(), { status: 201 })
+      }),
+    )
+    await client().requestBookLoan('b1')
+    await client().requestLibraryLoan('u2')
+    expect(bodies).toEqual([{ bookId: 'b1' }, { ownerId: 'u2' }])
+  })
+
+  it('accepts and ends a loan', async () => {
+    const calls: string[] = []
+    server.use(
+      http.post(`${BASE}/api/loans/l1/accept`, () => {
+        calls.push('accept')
+        return HttpResponse.json(aLoan({ id: 'l1', status: 'ACTIVE' }))
+      }),
+      http.delete(`${BASE}/api/loans/l1`, () => {
+        calls.push('end')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    expect((await client().acceptLoan('l1')).status).toBe('ACTIVE')
+    await client().endLoan('l1')
+    expect(calls).toEqual(['accept', 'end'])
+  })
+})
+
 const aStatsBody = {
   from: '2026-11-20',
   to: '2026-11-26',
@@ -203,3 +307,53 @@ const aStatsBody = {
   days: [],
   books: [],
 }
+
+describe('ApiClient quotes', () => {
+  it('lists all quotes or the quotes of one book', async () => {
+    const queries: (string | null)[] = []
+    server.use(
+      http.get(`${BASE}/api/quotes`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.get('bookId'))
+        return HttpResponse.json([aQuote({ id: 'q1' })])
+      }),
+    )
+    expect((await client().listQuotes())[0]?.id).toBe('q1')
+    await client().listQuotes('b 1')
+    expect(queries).toEqual([null, 'b 1'])
+  })
+
+  it('creates a quote', async () => {
+    server.use(
+      http.post(`${BASE}/api/quotes`, async ({ request }) => {
+        expect(await request.json()).toEqual({
+          bookId: 'b1',
+          text: 'Fear',
+          anchor: 'pdf:3:0-4',
+          page: 3,
+          percentage: 0.1,
+        })
+        return HttpResponse.json(aQuote({ id: 'q9' }), { status: 201 })
+      }),
+    )
+    const created = await client().createQuote({
+      bookId: 'b1',
+      text: 'Fear',
+      anchor: 'pdf:3:0-4',
+      page: 3,
+      percentage: 0.1,
+    })
+    expect(created.id).toBe('q9')
+  })
+
+  it('updates the note and deletes a quote', async () => {
+    server.use(
+      http.patch(`${BASE}/api/quotes/q1`, async ({ request }) => {
+        expect(await request.json()).toEqual({ note: 'fridge' })
+        return HttpResponse.json(aQuote({ id: 'q1', note: 'fridge' }))
+      }),
+      http.delete(`${BASE}/api/quotes/q1`, () => new HttpResponse(null, { status: 204 })),
+    )
+    expect((await client().updateQuoteNote('q1', 'fridge')).note).toBe('fridge')
+    await expect(client().deleteQuote('q1')).resolves.toBeUndefined()
+  })
+})

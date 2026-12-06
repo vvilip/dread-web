@@ -1,16 +1,19 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BookCover } from '../components/BookCover'
 import { BookSheet } from '../components/BookSheet'
 import { Icon } from '../components/Icon'
 import { ThemePicker } from '../components/ThemePicker'
 import { ApiError } from '../lib/api'
 import { describeLocation } from '../lib/locator'
-import type { Book, BookPatch, Progress } from '../lib/types'
+import type { Book, BookPatch, Progress, Quote } from '../lib/types'
+import type { Box } from '../reader/placement'
+import { QuotePopover } from '../reader/QuotePopover'
+import { QuoteSelectionAction } from '../reader/QuoteSelectionAction'
 import { ReaderChrome } from '../reader/ReaderChrome'
 import { hasPages, PERMILLE, positionLabel, seekTarget } from '../reader/scrubber'
-import type { JumpTarget, ReaderLocation } from '../reader/types'
+import type { JumpTarget, ReaderLocation, ReaderSelection } from '../reader/types'
 import { useAutoHide } from '../reader/useAutoHide'
 import { useProgressSync } from '../state/progressSync'
 import { useSession } from '../state/session'
@@ -22,6 +25,7 @@ const PdfView = lazy(() => import('../reader/PdfView').then((m) => ({ default: m
 const EpubView = lazy(() => import('../reader/EpubView').then((m) => ({ default: m.EpubView })))
 
 const FINISH_AT = 0.99
+const SELECTION_LINGER_MS = 250
 const BURST = Array.from({ length: 10 }, (_, index) => (index / 10) * Math.PI * 2)
 
 type Load =
@@ -54,14 +58,30 @@ export function ReaderPage() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const detailsOpenRef = useRef(false)
   const [finishDismissed, setFinishDismissed] = useState(false)
+  const quotes = useBookQuotes(id)
+  const [selection, setSelection] = useState<ReaderSelection | null>(null)
+  const selectionTimer = useRef<number | undefined>(undefined)
+  const [openQuote, setOpenQuote] = useState<{ id: string; rect: Box } | null>(null)
+  const quoteOpenRef = useRef(false)
+  const deepLinkQuote = useSearchParams()[0].get('quote')
+  const deepLinkHandled = useRef(false)
 
   useEffect(() => {
     detailsOpenRef.current = detailsOpen
-  }, [detailsOpen])
+    quoteOpenRef.current = openQuote !== null
+  }, [detailsOpen, openQuote])
+
+  useEffect(() => () => window.clearTimeout(selectionTimer.current), [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || settingsOpen.current || detailsOpenRef.current) return
+      if (
+        event.key !== 'Escape' ||
+        settingsOpen.current ||
+        detailsOpenRef.current ||
+        quoteOpenRef.current
+      )
+        return
       void navigate('/')
     }
     window.addEventListener('keydown', onKey)
@@ -144,6 +164,58 @@ export function ReaderPage() {
     setJump({ ...target, seq: jumpSeq.current })
   }, [])
 
+  useEffect(() => {
+    if (!viewReady || !deepLinkQuote || deepLinkHandled.current || !quotes.loaded) return
+    deepLinkHandled.current = true
+    const target = quotes.list.find((quote) => quote.id === deepLinkQuote)
+    if (target) goTo({ locator: target.anchor })
+  }, [viewReady, deepLinkQuote, quotes, goTo])
+
+  const onSelection = useCallback((next: ReaderSelection | null) => {
+    window.clearTimeout(selectionTimer.current)
+    if (next) setSelection(next)
+    else selectionTimer.current = window.setTimeout(() => setSelection(null), SELECTION_LINGER_MS)
+  }, [])
+
+  const onQuoteOpen = useCallback((quoteId: string, rect: Box) => {
+    setOpenQuote({ id: quoteId, rect })
+  }, [])
+
+  const closeQuote = useCallback(() => setOpenQuote(null), [])
+
+  const { add: addQuote, replace: replaceQuote, remove: removeQuote } = quotes
+  const saveQuote = useCallback(
+    async (target: ReaderSelection) => {
+      const page = target.page ?? location?.page
+      const percentage = location ? Math.min(1, Math.max(0, location.percentage)) : undefined
+      try {
+        const created = await client.createQuote({
+          bookId: id,
+          text: target.text,
+          anchor: target.anchor,
+          ...(page !== undefined ? { page } : {}),
+          ...(percentage !== undefined ? { percentage } : {}),
+        })
+        addQuote(created)
+        target.clear()
+        window.clearTimeout(selectionTimer.current)
+        setSelection(null)
+        notify('Quote saved')
+      } catch (error) {
+        notify(error instanceof ApiError ? error.message : 'Could not save the quote', 'error')
+      }
+    },
+    [client, id, location, addQuote, notify],
+  )
+
+  const deleteQuote = useCallback(
+    (quoteId: string) => {
+      removeQuote(quoteId)
+      setOpenQuote(null)
+    },
+    [removeQuote],
+  )
+
   const saveBook = useCallback(
     async (target: Book, patch: BookPatch) => {
       try {
@@ -177,6 +249,7 @@ export function ReaderPage() {
     load.book.status !== 'DONE' &&
     !finishDismissed &&
     (location?.percentage ?? 0) >= FINISH_AT
+  const activeQuote = openQuote ? quotes.list.find((quote) => quote.id === openQuote.id) : undefined
   const View = load.state === 'ready' && load.book.format === 'EPUB' ? EpubView : PdfView
 
   return (
@@ -192,6 +265,9 @@ export function ReaderPage() {
             onLocation={onLocation}
             onReady={onReady}
             onTapCenter={chrome.toggle}
+            quotes={quotes.list}
+            onSelection={onSelection}
+            onQuoteOpen={onQuoteOpen}
           />
         </Suspense>
       )}
@@ -226,6 +302,16 @@ export function ReaderPage() {
           author={book.author}
           actions={
             <>
+              <motion.div whileTap={press}>
+                <Link
+                  to={`/quotes?${new URLSearchParams({ book: id }).toString()}`}
+                  className="icon-button"
+                  aria-label="Quotes from this book"
+                  title="Quotes from this book"
+                >
+                  <Icon name="quote" />
+                </Link>
+              </motion.div>
               <motion.button
                 type="button"
                 className="icon-button"
@@ -259,6 +345,25 @@ export function ReaderPage() {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {selection && !openQuote && (
+          <QuoteSelectionAction key="selection" selection={selection} onSave={saveQuote} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {openQuote && activeQuote && (
+          <QuotePopover
+            key={openQuote.id}
+            quote={activeQuote}
+            anchor={openQuote.rect}
+            onChange={replaceQuote}
+            onDelete={deleteQuote}
+            onClose={closeQuote}
+          />
+        )}
+      </AnimatePresence>
+
       <BookSheet
         book={detailsOpen && load.state === 'ready' ? load.book : null}
         onClose={() => setDetailsOpen(false)}
@@ -268,6 +373,48 @@ export function ReaderPage() {
       />
     </div>
   )
+}
+
+function useBookQuotes(bookId: string) {
+  const { client } = useSession()
+  const [state, setState] = useState<{ list: Quote[]; loaded: boolean }>({
+    list: [],
+    loaded: false,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    client
+      .listQuotes(bookId)
+      .then((list) => !cancelled && setState({ list, loaded: true }))
+      .catch(() => !cancelled && setState((current) => ({ ...current, loaded: true })))
+    return () => {
+      cancelled = true
+    }
+  }, [client, bookId])
+
+  const add = useCallback(
+    (quote: Quote) => setState((current) => ({ ...current, list: [quote, ...current.list] })),
+    [],
+  )
+  const replace = useCallback(
+    (quote: Quote) =>
+      setState((current) => ({
+        ...current,
+        list: current.list.map((known) => (known.id === quote.id ? quote : known)),
+      })),
+    [],
+  )
+  const remove = useCallback(
+    (id: string) =>
+      setState((current) => ({
+        ...current,
+        list: current.list.filter((known) => known.id !== id),
+      })),
+    [],
+  )
+
+  return useMemo(() => ({ ...state, add, replace, remove }), [state, add, replace, remove])
 }
 
 function FinishPrompt({

@@ -29,6 +29,7 @@ export function BookTile({ book, index, onOptions }: Props) {
             <BookCover book={book} />
             <span className="tile__title">{book.title}</span>
             {book.author && <span className="tile__author">{book.author}</span>}
+            {book.owner && <span className="owner-badge">from {book.owner.username}</span>}
           </Link>
         </motion.div>
         <motion.button

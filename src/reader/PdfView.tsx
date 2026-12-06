@@ -1,29 +1,34 @@
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react'
 import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { parsePdfPosition } from '../lib/locator'
+import type { Quote } from '../lib/types'
 import { pdfjs } from '../lib/pdf'
 import { softSpring } from '../styles/motion'
 import { pageFromPercentage, pdfLocation } from './pdfProgress'
+import { formatPdfAnchor, parsePdfAnchor, type PdfAnchor } from './pdfAnchor'
 import { offsetChanged, pageOffset, scrollTopFor } from './pdfScroll'
+import { selectionSpan, spanRects, spanText } from './pdfTextRange'
+import type { Box } from './placement'
 import { hasTextSelection, isTypingTarget, shouldIgnoreTap } from './tapGuard'
-import type { ReaderViewProps } from './types'
+import { usePdf } from './usePdf'
+import type { ReaderSelection, ReaderViewProps } from './types'
 
 const MAX_PAGE_WIDTH = 920
 const SWIPE_DISTANCE = 60
+const FOCUS_FROM_TOP = 0.3
 
-function usePdf(data: ArrayBuffer) {
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
-  useEffect(() => {
-    let active = true
-    const task = pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) })
-    void task.promise.then((doc) => active && setPdf(doc))
-    return () => {
-      active = false
-      void task.destroy()
-    }
-  }, [data])
-  return pdf
+interface PageHighlight extends PdfAnchor {
+  id: string
+}
+
+interface HighlightBoxes {
+  id: string
+  boxes: { top: number; left: number; width: number; height: number }[]
+}
+
+interface Focus extends PdfAnchor {
+  seq: number
 }
 
 function useWidth(element: HTMLElement | null) {
@@ -39,6 +44,51 @@ function useWidth(element: HTMLElement | null) {
   return width
 }
 
+function pageHighlights(quotes: Quote[], page: number): PageHighlight[] {
+  return quotes.flatMap((quote) => {
+    const anchor = parsePdfAnchor(quote.anchor)
+    return anchor?.page === page ? [{ id: quote.id, ...anchor }] : []
+  })
+}
+
+function boxOf(rect: DOMRect | Box): Box {
+  return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }
+}
+
+function useSelectionReport(
+  page: number,
+  layer: () => Element | null | undefined,
+  onSelection: (selection: ReaderSelection | null) => void,
+) {
+  useEffect(() => {
+    let reported = false
+    const onChange = () => {
+      const selection = document.getSelection()
+      const textLayer = layer()
+      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+      const span = textLayer && range ? selectionSpan(textLayer, range) : null
+      if (!textLayer || !range || !span) {
+        if (reported) onSelection(null)
+        reported = false
+        return
+      }
+      reported = true
+      onSelection({
+        text: spanText(textLayer, span.start, span.end).replace(/[^\S\n]+/g, ' '),
+        anchor: formatPdfAnchor({ page, ...span }),
+        page,
+        rect: boxOf(range.getBoundingClientRect()),
+        clear: () => selection?.removeAllRanges(),
+      })
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => {
+      document.removeEventListener('selectionchange', onChange)
+      if (reported) onSelection(null)
+    }
+  }, [page, layer, onSelection])
+}
+
 function metricsOf(stage: HTMLElement, element: HTMLElement) {
   const pageTop =
     element.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop
@@ -52,6 +102,9 @@ export function PdfView({
   onLocation,
   onReady,
   onTapCenter,
+  quotes,
+  onSelection,
+  onQuoteOpen,
 }: ReaderViewProps) {
   const pdf = usePdf(data)
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
@@ -60,7 +113,13 @@ export function PdfView({
   const [requestedPage, setRequestedPage] = useState(() => initial?.page ?? 1)
   const [direction, setDirection] = useState(1)
   const [handledJump, setHandledJump] = useState<number | null>(null)
-  const [jumpOffset, setJumpOffset] = useState<{ seq: number; offset: number } | null>(null)
+  const [jumpOffset, setJumpOffset] = useState<{
+    seq: number
+    offset: number
+    anchored: boolean
+  } | null>(null)
+  const appliedFocus = useRef<number | null>(null)
+  const [focus, setFocus] = useState<Focus | null>(null)
   const pendingOffset = useRef(initial?.offset ?? 0)
   const reportedOffset = useRef(initial?.offset ?? 0)
   const pageElement = useRef<HTMLElement | null>(null)
@@ -92,19 +151,22 @@ export function PdfView({
   if (jump && total && jump.seq !== handledJump) {
     setHandledJump(jump.seq)
     const target = jump.locator ? parsePdfPosition(jump.locator) : null
+    const anchor = jump.locator ? parsePdfAnchor(jump.locator) : null
     const next =
+      anchor?.page ??
       target?.page ??
       (jump.percentage !== undefined ? pageFromPercentage(jump.percentage, total) : null)
+    setFocus(anchor ? { ...anchor, seq: jump.seq } : null)
     if (next !== null) {
       const clamped = Math.min(total, Math.max(1, next))
-      setJumpOffset({ seq: jump.seq, offset: target?.offset ?? 0 })
+      setJumpOffset({ seq: jump.seq, offset: target?.offset ?? 0, anchored: anchor !== null })
       setDirection(clamped >= page ? 1 : -1)
       setRequestedPage(clamped)
     }
   }
 
   useEffect(() => {
-    if (!jumpOffset) return
+    if (!jumpOffset || (jumpOffset.anchored && appliedFocus.current === jumpOffset.seq)) return
     pendingOffset.current = jumpOffset.offset
     restoreOffset()
   }, [jumpOffset, restoreOffset])
@@ -129,6 +191,24 @@ export function PdfView({
     stage.addEventListener('scroll', onScroll, { passive: true })
     return () => stage.removeEventListener('scroll', onScroll)
   }, [stage, page, total, onLocation])
+
+  const currentLayer = useCallback(() => pageElement.current?.querySelector('.textLayer'), [])
+  useSelectionReport(page, currentLayer, onSelection)
+
+  const highlights = useMemo(() => pageHighlights(quotes, page), [quotes, page])
+
+  const focusAt = useCallback(
+    (top: number, frame: HTMLElement, seq: number) => {
+      if (!stage || !total) return
+      const { pageHeight } = metricsOf(stage, frame)
+      if (pageHeight <= 0) return
+      appliedFocus.current = seq
+      pendingOffset.current = Math.max(0, (top - stage.clientHeight * FOCUS_FROM_TOP) / pageHeight)
+      pageElement.current = frame
+      restoreOffset()
+    },
+    [stage, total, restoreOffset],
+  )
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -211,7 +291,16 @@ export function PdfView({
             }}
             onDragEnd={onDragEnd}
           >
-            <PdfPage pdf={pdf} page={page} width={width} onRendered={onRendered} />
+            <PdfPage
+              pdf={pdf}
+              page={page}
+              width={width}
+              onRendered={onRendered}
+              highlights={highlights}
+              focus={focus?.page === page ? focus : null}
+              onFocus={focusAt}
+              onQuoteOpen={onQuoteOpen}
+            />
           </motion.div>
         </AnimatePresence>
       )}
@@ -224,15 +313,82 @@ function PdfPage({
   page,
   width,
   onRendered,
+  highlights,
+  focus,
+  onFocus,
+  onQuoteOpen,
 }: {
   pdf: PDFDocumentProxy
   page: number
   width: number
   onRendered: (element: HTMLElement) => void
+  highlights: PageHighlight[]
+  focus: Focus | null
+  onFocus: (top: number, frame: HTMLElement, seq: number) => void
+  onQuoteOpen: (id: string, rect: Box) => void
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const text = useRef<HTMLDivElement>(null)
+  const [layerVersion, setLayerVersion] = useState(0)
+  const [boxes, setBoxes] = useState<HighlightBoxes[]>([])
+  const focused = useRef<number | null>(null)
+
+  const measure = useCallback(() => {
+    const container = frame.current
+    const layer = text.current
+    if (!container || !layer || layerVersion === 0) return
+    const origin = container.getBoundingClientRect()
+    const relative = (rect: DOMRect) => ({
+      top: rect.top - origin.top,
+      left: rect.left - origin.left,
+      width: rect.width,
+      height: rect.height,
+    })
+    setBoxes(
+      highlights.map(({ id, start, end }) => ({
+        id,
+        boxes: spanRects(layer, start, end).map(relative),
+      })),
+    )
+    if (focus && focused.current !== focus.seq) {
+      const [first] = spanRects(layer, focus.start, focus.end)
+      if (first) {
+        focused.current = focus.seq
+        onFocus(first.top - origin.top, container, focus.seq)
+      }
+    }
+  }, [highlights, focus, onFocus, layerVersion])
+
+  useLayoutEffect(measure, [measure])
+
+  useEffect(() => {
+    const container = frame.current
+    if (!container) return
+    const observer = new ResizeObserver(() => measure())
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [measure])
+
+  function openHighlight(event: React.MouseEvent<HTMLDivElement>) {
+    if (hasTextSelection() || !frame.current) return
+    const origin = frame.current.getBoundingClientRect()
+    const x = event.clientX - origin.left
+    const y = event.clientY - origin.top
+    const hit = boxes.find((quote) =>
+      quote.boxes.some(
+        (box) =>
+          x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height,
+      ),
+    )
+    if (!hit) return
+    event.stopPropagation()
+    const top = Math.min(...hit.boxes.map((box) => box.top)) + origin.top
+    const bottom = Math.max(...hit.boxes.map((box) => box.top + box.height)) + origin.top
+    const left = Math.min(...hit.boxes.map((box) => box.left)) + origin.left
+    const right = Math.max(...hit.boxes.map((box) => box.left + box.width)) + origin.left
+    onQuoteOpen(hit.id, { top, bottom, left, right })
+  }
 
   useEffect(() => {
     let task: RenderTask | null = null
@@ -263,7 +419,10 @@ function PdfPage({
         container: layer,
         viewport,
       })
-      textLayer.render().catch(() => undefined)
+      textLayer
+        .render()
+        .then(() => active && setLayerVersion((version) => version + 1))
+        .catch(() => undefined)
     })
     return () => {
       active = false
@@ -273,8 +432,15 @@ function PdfPage({
   }, [pdf, page, width, onRendered])
 
   return (
-    <div ref={frame} className="pdf-frame">
+    <div ref={frame} className="pdf-frame" onClickCapture={openHighlight}>
       <canvas ref={canvas} className="pdf-canvas" aria-label={`Page ${page}`} />
+      <div className="pdf-highlights" aria-hidden="true">
+        {boxes.flatMap((quote) =>
+          quote.boxes.map((box, index) => (
+            <span key={`${quote.id}-${index}`} className="pdf-highlight" style={box} />
+          )),
+        )}
+      </div>
       <div ref={text} className="textLayer" />
     </div>
   )
