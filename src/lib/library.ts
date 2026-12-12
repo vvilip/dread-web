@@ -33,6 +33,10 @@ export function shelfCounts(books: Book[]): Record<Shelf, number> {
   return counts
 }
 
+export function defaultShelf(books: Book[]): Shelf {
+  return books.some((book) => book.status === 'READING') ? 'READING' : 'ALL'
+}
+
 export function booksOnShelf(books: Book[], shelf: Shelf): Book[] {
   return shelf === 'ALL' ? books : books.filter((book) => book.status === shelf)
 }

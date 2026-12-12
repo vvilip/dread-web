@@ -4,8 +4,8 @@ The web client of **dread**: a self-hosted reader for PDFs and EPUBs. It keeps y
 
 ## Features
 
-- **Library**: cover grid, a "continue reading" hero for the last unfinished book, search by title or author, and upload by drag and drop or file picker with live progress. Covers are rendered in the browser (first PDF page, or the EPUB's cover image) and uploaded with the book. Books without a cover get a generated typographic cover.
-- **Reader**: PDFs via pdf.js (page transitions, fit to width, swipe, tap zones, arrow keys / space / Home / End) and EPUBs via epub.js (paginated, adjustable text size). The bars hide on their own, and a scrubber at the bottom jumps to any page or percentage.
+- **Library**: cover grid, shelves (All · Reading · Planned · Done; opens on Reading when you are reading something), a "continue reading" hero for the last unfinished book, search by title or author, and upload by drag and drop or file picker with live progress. Covers are rendered in the browser (first PDF page, or the EPUB's cover image) and uploaded with the book. Books without a cover get a generated typographic cover.
+- **Reader**: PDFs via pdf.js (page transitions, fit to width, swipe, tap zones, ←/→ / space / Home / End to turn pages, ↑/↓ to scroll the page and turn it at the edge) and EPUBs via epub.js (paginated, adjustable text size, arrow keys turn pages). The bars hide on their own, and a scrubber at the bottom jumps to any page or percentage.
 - **Quotes**: select text in the reader (PDF or EPUB) and choose "Save quote". Saved quotes show up as highlights in the book, can carry a note and are private to you. The quotes page (`/quotes`) lists them all, each with a link back to the passage in the book.
 - **Friends**: add friends by their exact username (request and accept) and browse a friend's library (`/friends`, `/friends/:id`).
 - **Loans**: ask to borrow a single book or a friend's whole library, including books they add later. The owner can accept, decline or revoke a loan. Borrowers read with their own reading progress.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   booksOnShelf,
   continueReading,
+  defaultShelf,
   filterBooks,
   isFinished,
   progressSummary,
@@ -97,6 +98,12 @@ describe('shelves', () => {
   it('filters books by shelf', () => {
     expect(booksOnShelf(books, 'ALL')).toHaveLength(4)
     expect(booksOnShelf(books, 'DONE').map((b) => b.title)).toEqual(['C', 'D'])
+  })
+
+  it('opens on the reading shelf, or on all books when nothing is being read', () => {
+    expect(defaultShelf(books)).toBe('READING')
+    expect(defaultShelf(books.filter((b) => b.status !== 'READING'))).toBe('ALL')
+    expect(defaultShelf([])).toBe('ALL')
   })
 
   it('never offers a finished book to continue', () => {

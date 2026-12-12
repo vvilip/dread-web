@@ -84,7 +84,7 @@ describe('LibraryPage', () => {
     expect(within(hero).getAllByRole('link')).toHaveLength(1)
     expect(within(hero).queryByText(/Resume/)).not.toBeInTheDocument()
     const shelf = screen.getByRole('list', { name: 'Books' })
-    expect(within(shelf).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(shelf).getAllByRole('listitem')).toHaveLength(1)
   })
 
   it('opens a centered search from the header button and opens the chosen book', async () => {
@@ -100,7 +100,7 @@ describe('LibraryPage', () => {
     expect(within(dialog).getByRole('option', { name: /Neuromancer/ })).toBeInTheDocument()
     expect(
       within(screen.getByRole('list', { name: 'Books' })).getAllByRole('listitem'),
-    ).toHaveLength(2)
+    ).toHaveLength(1)
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByText('reader open')).toBeInTheDocument()
   })
@@ -191,6 +191,7 @@ describe('LibraryPage', () => {
   it('deletes a book after confirming', async () => {
     serveBooks([dune, neuromancer])
     renderLibrary()
+    await userEvent.click(await screen.findByRole('tab', { name: 'All 2' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Details for Neuromancer' }))
     await userEvent.click(screen.getByRole('button', { name: 'Edit details' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete book' }))
@@ -229,7 +230,7 @@ describe('LibraryPage', () => {
     serveBooks([dune, neuromancer, done])
     renderLibrary()
     const shelves = await screen.findByRole('tablist', { name: 'Shelves' })
-    expect(within(shelves).getByRole('tab', { name: 'All 3' })).toHaveAttribute(
+    expect(within(shelves).getByRole('tab', { name: 'Reading 1' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -319,7 +320,8 @@ describe('LibraryPage', () => {
     it('marks borrowed books with their owner', async () => {
       serveBooks([dune, borrowed])
       renderLibrary()
-      const shelf = await screen.findByRole('list', { name: 'Books' })
+      await userEvent.click(await screen.findByRole('tab', { name: 'All 2' }))
+      const shelf = screen.getByRole('list', { name: 'Books' })
       expect(within(shelf).getByText('from bob')).toBeInTheDocument()
       expect(within(shelf).getAllByText(/^from /)).toHaveLength(1)
     })

@@ -12,7 +12,13 @@ import { UploadTray, type UploadItem } from '../components/UploadTray'
 import { ApiError } from '../lib/api'
 import { renderCover } from '../lib/covers'
 import { isBookFile, titleFromFilename } from '../lib/files'
-import { booksOnShelf, continueReading, shelfCounts, type Shelf } from '../lib/library'
+import {
+  booksOnShelf,
+  continueReading,
+  defaultShelf,
+  shelfCounts,
+  type Shelf,
+} from '../lib/library'
 import { pendingRequestCount, returnLoanFor } from '../lib/loans'
 import type { Book, BookPatch, Loan } from '../lib/types'
 import { useLibrary } from '../state/library'
@@ -75,7 +81,8 @@ export function LibraryPage() {
     [navigate],
   )
   const current = useMemo(() => continueReading(books), [books])
-  const [shelf, setShelf] = useState<Shelf>('ALL')
+  const [chosenShelf, setShelf] = useState<Shelf | null>(null)
+  const shelf = chosenShelf ?? defaultShelf(books)
   const counts = useMemo(() => shelfCounts(books), [books])
   const shelved = useMemo(() => booksOnShelf(books, shelf), [books, shelf])
 
@@ -99,6 +106,7 @@ export function LibraryPage() {
           (progress) => patchUpload(id, { progress }),
         )
         upsert(result.book)
+        setShelf('ALL')
         patchUpload(id, { status: 'done', progress: 1 })
         if (result.duplicate) notify(`“${result.book.title}” is already in your library`)
         dismissLater(id, 1600)

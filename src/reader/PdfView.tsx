@@ -7,6 +7,7 @@ import { pdfjs } from '../lib/pdf'
 import { softSpring } from '../styles/motion'
 import { pageFromPercentage, pdfLocation } from './pdfProgress'
 import { formatPdfAnchor, parsePdfAnchor, type PdfAnchor } from './pdfAnchor'
+import { arrowScroll, readerKey } from './keys'
 import { offsetChanged, pageOffset, scrollTopFor } from './pdfScroll'
 import { selectionSpan, spanRects, spanText } from './pdfTextRange'
 import type { Box } from './placement'
@@ -129,11 +130,11 @@ export function PdfView({
   const page = total ? Math.min(Math.max(1, requestedPage), total) : requestedPage
 
   const go = useCallback(
-    (next: number) => {
+    (next: number, offset = 0) => {
       if (!total) return
       const clamped = Math.min(total, Math.max(1, next))
       if (clamped === page) return
-      pendingOffset.current = 0
+      pendingOffset.current = offset
       setDirection(clamped >= page ? 1 : -1)
       setRequestedPage(clamped)
     },
@@ -214,24 +215,28 @@ export function PdfView({
     const onKey = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
       if (hasTextSelection()) return
-      if (
-        ['ArrowRight', 'PageDown'].includes(event.key) ||
-        (event.key === ' ' && !event.shiftKey)
-      ) {
-        event.preventDefault()
-        go(page + 1)
-      } else if (
-        ['ArrowLeft', 'PageUp'].includes(event.key) ||
-        (event.key === ' ' && event.shiftKey)
-      ) {
-        event.preventDefault()
-        go(page - 1)
-      } else if (event.key === 'Home') go(1)
-      else if (event.key === 'End') go(total)
+      const action = readerKey(event)
+      if (!action) return
+      event.preventDefault()
+      if (action === 'next') go(page + 1)
+      else if (action === 'prev') go(page - 1)
+      else if (action === 'first') go(1)
+      else if (action === 'last') go(total)
+      else if (stage) scrollByArrow(stage, action === 'down' ? 1 : -1, event.repeat)
+    }
+    function scrollByArrow(element: HTMLElement, direction: 1 | -1, repeat: boolean) {
+      const step = arrowScroll({
+        scrollTop: element.scrollTop,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+        direction,
+      })
+      if ('top' in step) element.scrollTo({ top: step.top, behavior: 'smooth' })
+      else if (!repeat) go(page + step.page, step.page === 1 ? 0 : 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [go, page, total])
+  }, [go, page, total, stage])
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     pointerStart.current = { x: event.clientX, y: event.clientY }

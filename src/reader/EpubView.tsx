@@ -2,6 +2,7 @@ import ePub, { type Book as EpubBook, type Contents, type Rendition } from 'epub
 import { useEffect, useRef, useState } from 'react'
 import { resolvedTheme } from '../state/settings'
 import { EPUB_THEMES, epubThemeRules, type EpubThemeName } from './epubThemes'
+import { readerKey } from './keys'
 import type { Box } from './placement'
 import type { ReaderViewProps } from './types'
 
@@ -150,10 +151,11 @@ export function EpubView({
     })
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement) return
-      if (['ArrowRight', 'PageDown', ' '].includes(event.key)) {
+      const action = readerKey(event)
+      if (action === 'next' || action === 'down') {
         event.preventDefault()
         void view.next()
-      } else if (['ArrowLeft', 'PageUp'].includes(event.key)) {
+      } else if (action === 'prev' || action === 'up') {
         event.preventDefault()
         void view.prev()
       }
