@@ -9,6 +9,7 @@ import { pageFromPercentage, pdfLocation } from './pdfProgress'
 import { formatPdfAnchor, parsePdfAnchor, type PdfAnchor } from './pdfAnchor'
 import { arrowScroll, readerKey } from './keys'
 import { offsetChanged, pageOffset, scrollTopFor } from './pdfScroll'
+import { createSelectionGuard, type SelectionGuard } from './selectionGuard'
 import { selectionSpan, spanRects, spanText } from './pdfTextRange'
 import type { Box } from './placement'
 import { hasTextSelection, isTypingTarget, shouldIgnoreTap } from './tapGuard'
@@ -335,6 +336,7 @@ function PdfPage({
   const frame = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const text = useRef<HTMLDivElement>(null)
+  const selectionGuard = useRef<SelectionGuard | null>(null)
   const [layerVersion, setLayerVersion] = useState(0)
   const [boxes, setBoxes] = useState<HighlightBoxes[]>([])
   const focused = useRef<number | null>(null)
@@ -396,6 +398,17 @@ function PdfPage({
   }
 
   useEffect(() => {
+    const layer = text.current
+    if (!layer) return
+    const guard = createSelectionGuard(layer)
+    selectionGuard.current = guard
+    return () => {
+      guard.dispose()
+      selectionGuard.current = null
+    }
+  }, [])
+
+  useEffect(() => {
     let task: RenderTask | null = null
     let textLayer: TextLayer | null = null
     let active = true
@@ -426,7 +439,11 @@ function PdfPage({
       })
       textLayer
         .render()
-        .then(() => active && setLayerVersion((version) => version + 1))
+        .then(() => {
+          if (!active) return
+          selectionGuard.current?.refresh()
+          setLayerVersion((version) => version + 1)
+        })
         .catch(() => undefined)
     })
     return () => {

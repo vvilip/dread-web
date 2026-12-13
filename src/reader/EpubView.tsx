@@ -2,6 +2,7 @@ import ePub, { type Book as EpubBook, type Contents, type Rendition } from 'epub
 import { useEffect, useRef, useState } from 'react'
 import { resolvedTheme } from '../state/settings'
 import { EPUB_THEMES, epubThemeRules, type EpubThemeName } from './epubThemes'
+import { settledPercentage } from './epubProgress'
 import { readerKey } from './keys'
 import type { Box } from './placement'
 import type { ReaderViewProps } from './types'
@@ -27,6 +28,7 @@ function selectedText(event: Event): string {
 export function EpubView({
   data,
   initialLocator,
+  initialPercentage,
   jump,
   theme,
   fontScale,
@@ -38,6 +40,7 @@ export function EpubView({
   onQuoteOpen,
 }: ReaderViewProps) {
   const host = useRef<HTMLDivElement>(null)
+  const knownPercentage = useRef(initialPercentage)
   const [book, setBook] = useState<EpubBook | null>(null)
   const [rendition, setRendition] = useState<Rendition | null>(null)
   const [locationsReady, setLocationsReady] = useState(false)
@@ -70,10 +73,15 @@ export function EpubView({
     highlighted.current = new Set()
 
     let currentCfi: string | null = null
-    const report = (cfi: string, fallbackPercentage: number) => {
+    const report = (cfi: string, reportedPercentage: number) => {
       currentCfi = cfi
+      const percentage = settledPercentage({
+        locationsReady: locationsLoaded,
+        percentage: locationsLoaded ? epub.locations.percentageFromCfi(cfi) : reportedPercentage,
+        known: knownPercentage.current,
+      })
       if (!locationsLoaded) {
-        callbacks.current.onLocation({ locator: cfi, percentage: fallbackPercentage })
+        callbacks.current.onLocation({ locator: cfi, percentage })
         return
       }
       const totalPages = Math.max(1, epub.locations.length())
@@ -81,12 +89,7 @@ export function EpubView({
         totalPages,
         Math.max(1, Number(epub.locations.locationFromCfi(cfi)) + 1),
       )
-      callbacks.current.onLocation({
-        locator: cfi,
-        percentage: epub.locations.percentageFromCfi(cfi),
-        page,
-        totalPages,
-      })
+      callbacks.current.onLocation({ locator: cfi, percentage, page, totalPages })
     }
 
     const clearSelection = () => {

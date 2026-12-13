@@ -30,7 +30,13 @@ const BURST = Array.from({ length: 10 }, (_, index) => (index / 10) * Math.PI * 
 
 type Load =
   | { state: 'loading' }
-  | { state: 'ready'; book: Book; data: ArrayBuffer; initial: string | null }
+  | {
+      state: 'ready'
+      book: Book
+      data: ArrayBuffer
+      initial: string | null
+      initialPercentage: number
+    }
   | { state: 'error'; message: string }
 
 function newer(a: Progress | null | undefined, b: Progress | null | undefined) {
@@ -107,9 +113,10 @@ export function ReaderPage() {
     Promise.all([client.getBook(id), client.fetchFile(id)])
       .then(([book, data]) => {
         if (cancelled) return
-        const initial = newer(book.progress, pendingAtOpen)?.locator ?? null
+        const latest = newer(book.progress, pendingAtOpen)
+        const initial = latest?.locator ?? null
         lastLocator.current = initial
-        setLoad({ state: 'ready', book, data, initial })
+        setLoad({ state: 'ready', book, data, initial, initialPercentage: latest?.percentage ?? 0 })
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -259,6 +266,7 @@ export function ReaderPage() {
           <View
             data={load.data}
             initialLocator={load.initial}
+            initialPercentage={load.initialPercentage}
             jump={jump}
             theme={theme}
             fontScale={fontScale}

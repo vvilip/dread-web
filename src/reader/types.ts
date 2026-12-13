@@ -18,6 +18,7 @@ export interface JumpTarget {
 export interface ReaderViewProps {
   data: ArrayBuffer
   initialLocator: string | null
+  initialPercentage: number
   jump: JumpTarget | null
   theme: ThemePreference
   fontScale: number
