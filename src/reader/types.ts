@@ -15,10 +15,15 @@ export interface JumpTarget {
   seq: number
 }
 
+export interface SharedLocations {
+  load: () => Promise<string[] | null>
+  save: (locations: string[]) => void
+}
+
 export interface ReaderViewProps {
   data: ArrayBuffer
   initialLocator: string | null
-  initialPercentage: number
+  locations?: SharedLocations
   jump: JumpTarget | null
   theme: ThemePreference
   fontScale: number

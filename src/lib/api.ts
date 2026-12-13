@@ -211,6 +211,19 @@ export class ApiClient {
     return { kind: response.status === 409 ? 'conflict' : 'saved', progress: stored }
   }
 
+  async getLocations(id: string): Promise<string[] | null> {
+    try {
+      return await this.json<string[]>(`/books/${id}/locations`)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
+  }
+
+  async putLocations(id: string, locations: string[]): Promise<void> {
+    await this.request(`/books/${id}/locations`, { method: 'PUT', body: locations })
+  }
+
   async fetchFile(id: string): Promise<ArrayBuffer> {
     const response = await this.request(`/books/${id}/file`)
     return response.arrayBuffer()

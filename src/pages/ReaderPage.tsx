@@ -30,13 +30,7 @@ const BURST = Array.from({ length: 10 }, (_, index) => (index / 10) * Math.PI * 
 
 type Load =
   | { state: 'loading' }
-  | {
-      state: 'ready'
-      book: Book
-      data: ArrayBuffer
-      initial: string | null
-      initialPercentage: number
-    }
+  | { state: 'ready'; book: Book; data: ArrayBuffer; initial: string | null }
   | { state: 'error'; message: string }
 
 function newer(a: Progress | null | undefined, b: Progress | null | undefined) {
@@ -106,6 +100,13 @@ export function ReaderPage() {
   )
 
   const sync = useProgressSync(client, handleConflict)
+  const sharedLocations = useMemo(
+    () => ({
+      load: () => client.getLocations(id),
+      save: (locations: string[]) => void client.putLocations(id, locations).catch(() => undefined),
+    }),
+    [client, id],
+  )
   const [pendingAtOpen] = useState(() => sync.pending()[id])
 
   useEffect(() => {
@@ -113,10 +114,9 @@ export function ReaderPage() {
     Promise.all([client.getBook(id), client.fetchFile(id)])
       .then(([book, data]) => {
         if (cancelled) return
-        const latest = newer(book.progress, pendingAtOpen)
-        const initial = latest?.locator ?? null
+        const initial = newer(book.progress, pendingAtOpen)?.locator ?? null
         lastLocator.current = initial
-        setLoad({ state: 'ready', book, data, initial, initialPercentage: latest?.percentage ?? 0 })
+        setLoad({ state: 'ready', book, data, initial })
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -266,7 +266,7 @@ export function ReaderPage() {
           <View
             data={load.data}
             initialLocator={load.initial}
-            initialPercentage={load.initialPercentage}
+            locations={sharedLocations}
             jump={jump}
             theme={theme}
             fontScale={fontScale}

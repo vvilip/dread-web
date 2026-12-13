@@ -105,6 +105,33 @@ describe('ApiClient', () => {
     })
   })
 
+  it('loads the shared EPUB locations', async () => {
+    const locations = ['epubcfi(/6/2!/4/1:0)', 'epubcfi(/6/4!/4/1:0)']
+    server.use(http.get(`${BASE}/api/books/b1/locations`, () => HttpResponse.json(locations)))
+    expect(await client().getLocations('b1')).toEqual(locations)
+  })
+
+  it('returns null when no EPUB locations are shared yet', async () => {
+    server.use(
+      http.get(`${BASE}/api/books/b1/locations`, () =>
+        HttpResponse.json({ error: 'not found' }, { status: 404 }),
+      ),
+    )
+    expect(await client().getLocations('b1')).toBeNull()
+  })
+
+  it('shares EPUB locations', async () => {
+    let received: unknown = null
+    server.use(
+      http.put(`${BASE}/api/books/b1/locations`, async ({ request }) => {
+        received = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await client().putLocations('b1', ['epubcfi(/6/2!/4/1:0)'])
+    expect(received).toEqual(['epubcfi(/6/2!/4/1:0)'])
+  })
+
   it('downloads the book file as bytes', async () => {
     server.use(
       http.get(`${BASE}/api/books/b1/file`, ({ request }) => {

@@ -2,7 +2,7 @@ import ePub, { type Book as EpubBook, type Contents, type Rendition } from 'epub
 import { useEffect, useRef, useState } from 'react'
 import { resolvedTheme } from '../state/settings'
 import { EPUB_THEMES, epubThemeRules, type EpubThemeName } from './epubThemes'
-import { settledPercentage } from './epubProgress'
+import { estimatedPercentage, sectionAt } from './epubProgress'
 import { readerKey } from './keys'
 import type { Box } from './placement'
 import type { ReaderViewProps } from './types'
@@ -11,8 +11,12 @@ const SWIPE_DISTANCE = 50
 const HIGHLIGHT_CLASS = 'quote-highlight'
 
 interface RelocatedLocation {
-  start: { cfi: string; percentage: number }
+  start: { cfi: string; index: number; displayed: { page: number; total: number } }
 }
+
+const LOCATION_CHARS = 1600
+
+const sectionCount = (epub: EpubBook) => (epub.spine as unknown as { length?: number }).length ?? 0
 
 function frameOffset(contents: Contents): { top: number; left: number } {
   const frame = contents.window.frameElement?.getBoundingClientRect()
@@ -28,7 +32,7 @@ function selectedText(event: Event): string {
 export function EpubView({
   data,
   initialLocator,
-  initialPercentage,
+  locations,
   jump,
   theme,
   fontScale,
@@ -40,18 +44,24 @@ export function EpubView({
   onQuoteOpen,
 }: ReaderViewProps) {
   const host = useRef<HTMLDivElement>(null)
-  const knownPercentage = useRef(initialPercentage)
   const [book, setBook] = useState<EpubBook | null>(null)
   const [rendition, setRendition] = useState<Rendition | null>(null)
   const [locationsReady, setLocationsReady] = useState(false)
-  const callbacks = useRef({ onLocation, onReady, onTapCenter, onSelection, onQuoteOpen })
+  const callbacks = useRef({
+    onLocation,
+    onReady,
+    onTapCenter,
+    onSelection,
+    onQuoteOpen,
+    locations,
+  })
   const quoteIds = useRef(new Map<string, string>())
   const highlighted = useRef(new Set<string>())
   const markHit = useRef(false)
 
   useEffect(() => {
-    callbacks.current = { onLocation, onReady, onTapCenter, onSelection, onQuoteOpen }
-  }, [onLocation, onReady, onTapCenter, onSelection, onQuoteOpen])
+    callbacks.current = { onLocation, onReady, onTapCenter, onSelection, onQuoteOpen, locations }
+  }, [onLocation, onReady, onTapCenter, onSelection, onQuoteOpen, locations])
 
   useEffect(() => {
     const element = host.current
@@ -72,16 +82,20 @@ export function EpubView({
     let selecting = false
     highlighted.current = new Set()
 
-    let currentCfi: string | null = null
-    const report = (cfi: string, reportedPercentage: number) => {
-      currentCfi = cfi
-      const percentage = settledPercentage({
-        locationsReady: locationsLoaded,
-        percentage: locationsLoaded ? epub.locations.percentageFromCfi(cfi) : reportedPercentage,
-        known: knownPercentage.current,
-      })
+    let current: RelocatedLocation['start'] | null = null
+    const report = (start: RelocatedLocation['start']) => {
+      current = start
+      const cfi = start.cfi
       if (!locationsLoaded) {
-        callbacks.current.onLocation({ locator: cfi, percentage })
+        callbacks.current.onLocation({
+          locator: cfi,
+          percentage: estimatedPercentage({
+            section: start.index,
+            sections: sectionCount(epub),
+            page: start.displayed.page,
+            pages: start.displayed.total,
+          }),
+        })
         return
       }
       const totalPages = Math.max(1, epub.locations.length())
@@ -89,7 +103,12 @@ export function EpubView({
         totalPages,
         Math.max(1, Number(epub.locations.locationFromCfi(cfi)) + 1),
       )
-      callbacks.current.onLocation({ locator: cfi, percentage, page, totalPages })
+      callbacks.current.onLocation({
+        locator: cfi,
+        percentage: epub.locations.percentageFromCfi(cfi),
+        page,
+        totalPages,
+      })
     }
 
     const clearSelection = () => {
@@ -100,7 +119,7 @@ export function EpubView({
 
     view.on('relocated', (location: RelocatedLocation) => {
       clearSelection()
-      report(location.start.cfi, location.start.percentage)
+      report(location.start)
     })
     view.on('selected', (cfiRange: string, contents: Contents) => {
       const range = contents.window.getSelection()?.getRangeAt(0)
@@ -171,17 +190,31 @@ export function EpubView({
     window.addEventListener('keydown', onKey)
 
     void view.display(initialLocator ?? undefined).then(() => callbacks.current.onReady())
+    let cancelled = false
     void epub.ready
-      .then(() => epub.locations.generate(1600))
+      .then(async () => {
+        const shared = await callbacks.current.locations?.load().catch(() => null)
+        if (cancelled) return
+        if (shared) {
+          epub.locations.load(JSON.stringify(shared))
+          return
+        }
+        await epub.locations.generate(LOCATION_CHARS)
+        if (!cancelled)
+          callbacks.current.locations?.save(JSON.parse(epub.locations.save()) as string[])
+      })
       .then(() => {
+        if (cancelled) return
         locationsLoaded = true
         setLocationsReady(true)
-        if (currentCfi) report(currentCfi, 0)
+        if (current) report(current)
       })
+      .catch(() => undefined)
 
     setBook(epub)
     setRendition(view)
     return () => {
+      cancelled = true
       window.removeEventListener('keydown', onKey)
       view.destroy()
       epub.destroy()
@@ -233,6 +266,10 @@ export function EpubView({
     if (jump.locator && jump.locator.startsWith('epubcfi(')) void rendition.display(jump.locator)
     else if (jump.percentage !== undefined && locationsReady)
       void rendition.display(book.locations.cfiFromPercentage(jump.percentage))
+    else if (jump.percentage !== undefined) {
+      const section = book.spine.get(sectionAt(jump.percentage, sectionCount(book)))
+      if (section) void rendition.display(section.href)
+    }
   }, [jump, rendition, book, locationsReady])
 
   return <div className="epub-stage" ref={host} />
