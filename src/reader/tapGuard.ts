@@ -24,3 +24,10 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 export function hasTextSelection(): boolean {
   return (window.getSelection()?.toString().trim().length ?? 0) > 0
 }
+
+export function selectedTextAt(target: EventTarget | null): string {
+  // The book renders in an iframe, whose nodes are not instances of this window's Node.
+  const node = target as Partial<Node> | null
+  const doc = node?.ownerDocument ?? (node as Document | null)
+  return doc?.getSelection?.()?.toString().trim() ?? ''
+}

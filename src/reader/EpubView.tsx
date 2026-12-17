@@ -4,6 +4,7 @@ import { resolvedTheme } from '../state/settings'
 import { EPUB_THEMES, epubThemeRules, type EpubThemeName } from './epubThemes'
 import { estimatedPercentage, sectionAt } from './epubProgress'
 import { readerKey } from './keys'
+import { selectedTextAt } from './tapGuard'
 import type { Box } from './placement'
 import type { ReaderViewProps } from './types'
 
@@ -21,12 +22,6 @@ const sectionCount = (epub: EpubBook) => (epub.spine as unknown as { length?: nu
 function frameOffset(contents: Contents): { top: number; left: number } {
   const frame = contents.window.frameElement?.getBoundingClientRect()
   return { top: frame?.top ?? 0, left: frame?.left ?? 0 }
-}
-
-function selectedText(event: Event): string {
-  const target = event.target
-  const doc = target instanceof Node ? (target.ownerDocument ?? (target as Document)) : null
-  return doc?.getSelection()?.toString().trim() ?? ''
 }
 
 export function EpubView({
@@ -147,7 +142,7 @@ export function EpubView({
     })
     view.on('click', (event: MouseEvent) => {
       markHit.current = false
-      if (selectedText(event)) return
+      if (selectedTextAt(event.target)) return
       window.setTimeout(() => {
         if (markHit.current) {
           markHit.current = false
@@ -165,7 +160,7 @@ export function EpubView({
     })
     view.on('touchend', (event: TouchEvent) => {
       const endX = event.changedTouches[0]?.screenX
-      if (touchX === null || endX === undefined || selectedText(event)) return
+      if (touchX === null || endX === undefined || selectedTextAt(event.target)) return
       const delta = endX - touchX
       touchX = null
       if (delta < -SWIPE_DISTANCE) void view.next()

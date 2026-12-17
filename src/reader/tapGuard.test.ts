@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTypingTarget, shouldIgnoreTap } from './tapGuard'
+import { isTypingTarget, selectedTextAt, shouldIgnoreTap } from './tapGuard'
 
 describe('shouldIgnoreTap', () => {
   it('lets a plain click through', () => {
@@ -30,5 +30,26 @@ describe('isTypingTarget', () => {
     expect(isTypingTarget(editable)).toBe(true)
     expect(isTypingTarget(document.createElement('div'))).toBe(false)
     expect(isTypingTarget(null)).toBe(false)
+  })
+})
+
+describe('selectedTextAt', () => {
+  it('reads the selection of the book frame the click came from', () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const doc = frame.contentDocument!
+    const paragraph = doc.createElement('p')
+    paragraph.textContent = 'marked words'
+    doc.body.append(paragraph)
+    const range = doc.createRange()
+    range.selectNodeContents(paragraph)
+    doc.getSelection()!.addRange(range)
+
+    expect(selectedTextAt(paragraph)).toBe('marked words')
+    frame.remove()
+  })
+
+  it('finds no selection without a target', () => {
+    expect(selectedTextAt(null)).toBe('')
   })
 })
