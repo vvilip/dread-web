@@ -2551,6 +2551,10 @@ p {
   outline-offset: 2px;
 }
 
+.friend-library__activity {
+  margin: 8px 0 40px;
+}
+
 .tile__private,
 .tile__rating {
   display: inline-flex;
@@ -2558,6 +2562,11 @@ p {
   gap: 3px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.tile__private {
+  flex: none;
+  margin-left: auto;
 }
 
 .tile__rating {

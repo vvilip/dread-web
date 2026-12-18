@@ -54,6 +54,19 @@ describe('FriendLibraryPage', () => {
     )
   })
 
+  it("shows the friend's reading activity as a heatmap", async () => {
+    const yesterday = new Date(Date.now() - 86_400_000)
+    const date = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+    serveSocial({
+      friends,
+      books: { u2: [aFriendBook({ id: 'b1', title: 'Dune' })] },
+      activity: { u2: [{ date, pages: 23, seconds: 1800 }] },
+    })
+    renderFriendLibrary()
+    const heatmap = await screen.findByRole('figure', { name: 'Pages read per day' })
+    expect(within(heatmap).getByLabelText(/^23 pages on /)).toHaveAttribute('data-level')
+  })
+
   it('requests a book and can withdraw the request', async () => {
     const social = serveSocial({
       friends,

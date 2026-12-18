@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import type { Friend, FriendBook, Friends, Loan, Loans } from '../lib/types'
+import type { Friend, FriendBook, Friends, Loan, Loans, StatsDay } from '../lib/types'
 import { aFriend, aLoan, bob, phil } from './fixtures'
 import { BASE, server } from './server'
 
@@ -7,6 +7,7 @@ export interface SocialState {
   friends: Friends
   loans: Loans
   books: Record<string, FriendBook[]>
+  activity: Record<string, StatsDay[]>
   calls: string[]
 }
 
@@ -15,6 +16,7 @@ export function serveSocial(initial: Partial<Omit<SocialState, 'calls'>> = {}): 
     friends: initial.friends ?? { friends: [], incoming: [], outgoing: [] },
     loans: initial.loans ?? { incoming: [], outgoing: [] },
     books: initial.books ?? {},
+    activity: initial.activity ?? {},
     calls: [],
   }
   const befriend = (friend: Friend) => {
@@ -29,6 +31,13 @@ export function serveSocial(initial: Partial<Omit<SocialState, 'calls'>> = {}): 
         ? HttpResponse.json(books)
         : HttpResponse.json({ error: 'not found' }, { status: 404 })
     }),
+    http.get(`${BASE}/api/friends/:userId/activity`, ({ params }) =>
+      HttpResponse.json({
+        from: '2025-12-19',
+        to: '2026-12-18',
+        days: state.activity[String(params.userId)] ?? [],
+      }),
+    ),
     http.post(`${BASE}/api/friends/requests/:id/accept`, ({ params }) => {
       state.calls.push(`accept-friend ${String(params.id)}`)
       const request = state.friends.incoming.find((r) => r.id === params.id)

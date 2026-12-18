@@ -3,10 +3,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { AsyncButton } from '../components/AsyncButton'
 import { BookCover } from '../components/BookCover'
+import { Heatmap } from '../components/Heatmap'
 import { Icon } from '../components/Icon'
 import { ApiError } from '../lib/api'
 import { bookLoanFor, libraryLoanFrom } from '../lib/loans'
-import type { FriendBook, Loan, Loans } from '../lib/types'
+import type { FriendBook, Loan, Loans, StatsDay } from '../lib/types'
 import { useSession } from '../state/session'
 import { useSocial } from '../state/social'
 import { useToasts } from '../state/toasts'
@@ -34,12 +35,31 @@ function useFriendBooks(userId: string) {
   return { load, reload }
 }
 
+function useFriendActivity(userId: string) {
+  const { client } = useSession()
+  const [days, setDays] = useState<StatsDay[] | null>(null)
+
+  useEffect(() => {
+    let current = true
+    client
+      .friendActivity(userId)
+      .then((activity) => current && setDays(activity.days))
+      .catch(() => current && setDays(null))
+    return () => {
+      current = false
+    }
+  }, [client, userId])
+
+  return days
+}
+
 export function FriendLibraryPage() {
   const { userId = '' } = useParams()
   const { client } = useSession()
   const { notify } = useToasts()
   const social = useSocial(client)
   const { load, reload } = useFriendBooks(userId)
+  const activity = useFriendActivity(userId)
   const name = social.friends?.friends.find((friend) => friend.id === userId)?.username
 
   async function run(action: () => Promise<unknown>, success: string) {
@@ -74,6 +94,17 @@ export function FriendLibraryPage() {
       </header>
 
       <main className="library__main">
+        {activity && (
+          <section className="stats-card friend-library__activity" aria-label="Reading activity">
+            <div className="stats-card__head">
+              <h2>Pages read</h2>
+              <p className="stats-card__sub">
+                {activity.reduce((sum, day) => sum + day.pages, 0)} pages in the last year
+              </p>
+            </div>
+            <Heatmap days={activity} />
+          </section>
+        )}
         {load.state === 'missing' && (
           <div className="empty">
             <p>This library isn't available. You need to be friends first.</p>

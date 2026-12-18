@@ -13,6 +13,7 @@ import type {
   Progress,
   Quote,
   ServerInfo,
+  Activity,
   Stats,
   StatsRange,
   User,
@@ -153,6 +154,10 @@ export class ApiClient {
 
   friendBooks(userId: string): Promise<FriendBook[]> {
     return this.json(`/friends/${userId}/books`)
+  }
+
+  friendActivity(userId: string): Promise<Activity> {
+    return this.json(`/friends/${userId}/activity`)
   }
 
   listLoans(): Promise<Loans> {

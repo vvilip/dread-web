@@ -324,6 +324,15 @@ describe('LibraryPage', () => {
     )
   })
 
+  it('marks a private book with a small lock only', async () => {
+    serveBooks([{ ...dune, private: true }])
+    renderLibrary()
+    const item = (await screen.findByText('Dune', { selector: '.tile__title' })).closest('li')
+    if (!item) throw new Error('no tile for Dune')
+    expect(within(item).getByRole('img', { name: 'Private' })).toBeInTheDocument()
+    expect(within(item).queryByText('Private')).not.toBeInTheDocument()
+  })
+
   it('links to the statistics', async () => {
     serveBooks([dune])
     renderLibrary()

@@ -30,11 +30,6 @@ export function BookTile({ book, index, onOptions }: Props) {
             <span className="tile__title">{book.title}</span>
             {book.author && <span className="tile__author">{book.author}</span>}
             {book.owner && <span className="owner-badge">from {book.owner.username}</span>}
-            {book.private && (
-              <span className="tile__private">
-                <Icon name="lock" size={12} /> Private
-              </span>
-            )}
           </Link>
         </motion.div>
         <motion.button
@@ -59,6 +54,11 @@ export function BookTile({ book, index, onOptions }: Props) {
           <ProgressBar value={percentage} label={`${book.title} progress`} />
         ) : (
           <span className="tile__new">Not started</span>
+        )}
+        {book.private && (
+          <span className="tile__private" role="img" aria-label="Private" title="Private">
+            <Icon name="lock" size={12} />
+          </span>
         )}
         {book.rating !== null && (
           <span className="tile__rating" aria-label={`Rated ${book.rating} of 5`}>

@@ -67,6 +67,10 @@ export interface StatsDay {
   seconds: number
 }
 
+export interface Activity extends StatsRange {
+  days: StatsDay[]
+}
+
 export interface StatsBook {
   bookId: string
   title: string
