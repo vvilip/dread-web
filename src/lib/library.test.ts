@@ -7,6 +7,8 @@ import {
   isFinished,
   progressSummary,
   shelfCounts,
+  sortBooks,
+  type BookSort,
 } from './library'
 import type { Book, Progress } from './types'
 
@@ -21,6 +23,8 @@ function book(overrides: Partial<Book> = {}): Book {
     hasCover: false,
     status: 'PLANNED',
     finishedAt: null,
+    rating: null,
+    private: false,
     pageCount: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
@@ -134,5 +138,66 @@ describe('progressSummary', () => {
       progressSummary(book({ progress: { ...progress(0.3, 'x'), locator: 'epubcfi(/6/4)' } })),
     ).toBe('30%')
     expect(progressSummary(book())).toBe('Not started')
+  })
+})
+
+describe('sortBooks', () => {
+  const read = (updatedAt: string): Progress => ({
+    locator: 'page:1',
+    percentage: 0.1,
+    updatedAt,
+    device: null,
+  })
+  const zen = book({
+    id: 'zen',
+    title: 'Zen',
+    createdAt: '2026-01-03T00:00:00Z',
+    rating: 3,
+    finishedAt: '2026-03-01T00:00:00Z',
+    progress: read('2026-02-01T00:00:00Z'),
+  })
+  const alpha = book({
+    id: 'alpha',
+    title: 'alpha',
+    createdAt: '2026-01-01T00:00:00Z',
+    rating: 5,
+    progress: read('2026-04-01T00:00:00Z'),
+  })
+  const middle = book({
+    id: 'middle',
+    title: 'Middle',
+    createdAt: '2026-01-02T00:00:00Z',
+    finishedAt: '2026-05-01T00:00:00Z',
+  })
+  const ids = (books: Book[]) => books.map((b) => b.id)
+  const all = [middle, zen, alpha]
+
+  it('puts the last read first, then the newest', () => {
+    expect(ids(sortBooks(all, 'RECENT'))).toEqual(['alpha', 'zen', 'middle'])
+  })
+
+  it('puts the latest finished first and unfinished books last', () => {
+    expect(ids(sortBooks(all, 'FINISHED'))).toEqual(['middle', 'zen', 'alpha'])
+  })
+
+  it('puts the best rated first and unrated books last', () => {
+    expect(ids(sortBooks(all, 'RATING'))).toEqual(['alpha', 'zen', 'middle'])
+  })
+
+  it('sorts titles alphabetically regardless of case', () => {
+    expect(ids(sortBooks(all, 'TITLE'))).toEqual(['alpha', 'middle', 'zen'])
+  })
+
+  it('puts the newest additions first', () => {
+    expect(ids(sortBooks(all, 'ADDED'))).toEqual(['zen', 'middle', 'alpha'])
+  })
+
+  it('falls back to the last read order for an unknown stored sort', () => {
+    expect(ids(sortBooks(all, 'SHELF' as BookSort))).toEqual(['alpha', 'zen', 'middle'])
+  })
+
+  it('leaves the given list untouched', () => {
+    sortBooks(all, 'TITLE')
+    expect(ids(all)).toEqual(['middle', 'zen', 'alpha'])
   })
 })

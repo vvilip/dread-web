@@ -102,7 +102,7 @@ function BookDetails(props: DetailProps) {
             returnLoan={props.returnLoan ?? null}
             onReturn={props.onReturn}
             onEdit={() => setEditing(true)}
-            onStatus={(status) => props.onSave(props.book, { status })}
+            onPatch={(patch) => props.onSave(props.book, patch)}
           />
         </motion.div>
       )}
@@ -116,10 +116,80 @@ interface InfoProps {
   returnLoan: Loan | null
   onReturn?: (loan: Loan) => Promise<void>
   onEdit: () => void
-  onStatus: (status: BookStatus) => Promise<void>
+  onPatch: (patch: BookPatch) => Promise<void>
 }
 
-function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onStatus }: InfoProps) {
+const STARS = [1, 2, 3, 4, 5]
+
+function RatingPicker({ book, onPatch }: Pick<InfoProps, 'book' | 'onPatch'>) {
+  const [pending, setPending] = useState<number | null>(null)
+  const rating = pending ?? book.rating ?? 0
+
+  async function rate(stars: number) {
+    const next = stars === rating ? 0 : stars
+    setPending(next)
+    try {
+      await onPatch({ rating: next })
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <div className="rating" role="radiogroup" aria-label="Rating">
+      {STARS.map((stars) => (
+        <motion.button
+          key={stars}
+          type="button"
+          role="radio"
+          aria-checked={rating === stars}
+          aria-label={stars === 1 ? '1 star' : `${stars} stars`}
+          className={`rating__star${stars <= rating ? ' rating__star--on' : ''}`}
+          whileTap={press}
+          transition={spring}
+          onClick={() => void rate(stars)}
+        >
+          <Icon name="star" size={22} />
+        </motion.button>
+      ))}
+    </div>
+  )
+}
+
+function PrivateSwitch({ book, onPatch }: Pick<InfoProps, 'book' | 'onPatch'>) {
+  const [pending, setPending] = useState<boolean | null>(null)
+  const hidden = pending ?? book.private
+
+  async function toggle() {
+    setPending(!hidden)
+    try {
+      await onPatch({ private: !hidden })
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={hidden}
+      className="privacy"
+      onClick={() => void toggle()}
+    >
+      <Icon name="lock" size={16} />
+      <span className="privacy__text">
+        <span className="privacy__label">Private</span>
+        <span className="privacy__hint">Friends can’t see or borrow it</span>
+      </span>
+      <span className="privacy__track" aria-hidden="true">
+        <span className="privacy__thumb" />
+      </span>
+    </button>
+  )
+}
+
+function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onPatch }: InfoProps) {
   const progress = book.progress
   const [pending, setPending] = useState<BookStatus | null>(null)
   const status = pending ?? book.status
@@ -129,7 +199,7 @@ function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onStatus }: In
     if (next === book.status) return
     setPending(next)
     try {
-      await onStatus(next)
+      await onPatch({ status: next })
     } finally {
       setPending(null)
     }
@@ -211,6 +281,8 @@ function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onStatus }: In
         ))}
       </div>
 
+      <RatingPicker book={book} onPatch={onPatch} />
+
       <dl className="details__facts">
         {facts.map(([term, value], index) => (
           <motion.div
@@ -225,6 +297,8 @@ function BookInfo({ book, inReader, returnLoan, onReturn, onEdit, onStatus }: In
           </motion.div>
         ))}
       </dl>
+      {!book.owner && <PrivateSwitch book={book} onPatch={onPatch} />}
+
       <div className="details__actions">
         {book.owner ? (
           returnLoan &&

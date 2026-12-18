@@ -44,9 +44,10 @@ function serveBooks(initial: Book[]) {
           : patch.status === 'DONE'
             ? '2026-11-26T10:00:00Z'
             : null
+      const rating = patch.rating === 0 ? { rating: null } : {}
       books = books.map((b) =>
         b.id === params.id
-          ? { ...b, ...patch, ...(finishedAt === undefined ? {} : { finishedAt }) }
+          ? { ...b, ...patch, ...rating, ...(finishedAt === undefined ? {} : { finishedAt }) }
           : b,
       )
       return HttpResponse.json(books.find((b) => b.id === params.id))
@@ -277,6 +278,52 @@ describe('LibraryPage', () => {
     )
   })
 
+  it('sorts the shelf by rating and remembers the choice', async () => {
+    serveBooks([
+      aBook({ id: 'a', title: 'Okay', rating: 3 }),
+      aBook({ id: 'b', title: 'Unrated' }),
+      aBook({ id: 'c', title: 'Great', rating: 5 }),
+    ])
+    renderLibrary()
+    await screen.findByRole('button', { name: 'Details for Okay' })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'RATING')
+    const order = screen
+      .getAllByRole('button', { name: /^Details for / })
+      .map((button) => button.getAttribute('aria-label'))
+    expect(order).toEqual(['Details for Great', 'Details for Okay', 'Details for Unrated'])
+    expect(JSON.parse(localStorage.getItem('dread.settings') ?? '{}')).toMatchObject({
+      librarySort: 'RATING',
+    })
+  })
+
+  it('rates a book from the details and clears the rating again', async () => {
+    serveBooks([dune])
+    renderLibrary()
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Dune' }))
+    const dialog = screen.getByRole('dialog', { name: 'Dune' })
+    const stars = within(dialog).getByRole('radiogroup', { name: 'Rating' })
+    await userEvent.click(within(stars).getByRole('radio', { name: '4 stars' }))
+    await waitFor(() => expect(patches).toContainEqual({ rating: 4 }))
+    await waitFor(() => expect(within(stars).getByRole('radio', { name: '4 stars' })).toBeChecked())
+    await userEvent.click(within(stars).getByRole('radio', { name: '4 stars' }))
+    await waitFor(() => expect(patches).toContainEqual({ rating: 0 }))
+    await waitFor(() =>
+      expect(within(stars).getByRole('radio', { name: '4 stars' })).not.toBeChecked(),
+    )
+  })
+
+  it('hides an own book from friends', async () => {
+    serveBooks([dune])
+    renderLibrary()
+    await userEvent.click(await screen.findByRole('button', { name: 'Details for Dune' }))
+    const dialog = screen.getByRole('dialog', { name: 'Dune' })
+    await userEvent.click(within(dialog).getByRole('switch', { name: /Private/ }))
+    await waitFor(() => expect(patches).toContainEqual({ private: true }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('switch', { name: /Private/ })).toBeChecked(),
+    )
+  })
+
   it('links to the statistics', async () => {
     serveBooks([dune])
     renderLibrary()
@@ -348,6 +395,8 @@ describe('LibraryPage', () => {
       expect(within(dialog).getByText('from bob')).toBeInTheDocument()
       expect(within(dialog).queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument()
       expect(within(dialog).getByRole('radiogroup', { name: 'Shelf' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('radiogroup', { name: 'Rating' })).toBeInTheDocument()
+      expect(within(dialog).queryByRole('switch', { name: /Private/ })).not.toBeInTheDocument()
       await userEvent.click(await within(dialog).findByRole('button', { name: 'Return' }))
       expect(
         await within(dialog).findByText('“Hyperion” leaves your library. Your progress is kept.'),

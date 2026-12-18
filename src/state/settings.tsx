@@ -7,21 +7,24 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import type { BookSort } from '../lib/library'
 
 export type ThemePreference = 'system' | 'light' | 'dark' | 'sepia'
 
 interface Settings {
   theme: ThemePreference
   fontScale: number
+  librarySort: BookSort
 }
 
 interface SettingsValue extends Settings {
   setTheme: (theme: ThemePreference) => void
   setFontScale: (scale: number) => void
+  setLibrarySort: (sort: BookSort) => void
 }
 
 const KEY = 'dread.settings'
-const DEFAULTS: Settings = { theme: 'system', fontScale: 1 }
+const DEFAULTS: Settings = { theme: 'system', fontScale: 1, librarySort: 'RECENT' }
 const SettingsContext = createContext<SettingsValue | null>(null)
 
 function load(): Settings {
@@ -64,9 +67,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const setLibrarySort = useCallback(
+    (librarySort: BookSort) => setSettings((current) => ({ ...current, librarySort })),
+    [],
+  )
+
   const value = useMemo(
-    () => ({ ...settings, setTheme, setFontScale }),
-    [settings, setTheme, setFontScale],
+    () => ({ ...settings, setTheme, setFontScale, setLibrarySort }),
+    [settings, setTheme, setFontScale, setLibrarySort],
   )
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }

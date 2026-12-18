@@ -13,16 +13,20 @@ import { ApiError } from '../lib/api'
 import { renderCover } from '../lib/covers'
 import { isBookFile, titleFromFilename } from '../lib/files'
 import {
+  BOOK_SORTS,
   booksOnShelf,
   continueReading,
   defaultShelf,
   shelfCounts,
+  sortBooks,
+  type BookSort,
   type Shelf,
 } from '../lib/library'
 import { pendingRequestCount, returnLoanFor } from '../lib/loans'
 import type { Book, BookPatch, Loan } from '../lib/types'
 import { useLibrary } from '../state/library'
 import { useSession } from '../state/session'
+import { useSettings } from '../state/settings'
 import { useSocial } from '../state/social'
 import { useToasts } from '../state/toasts'
 import { press, spring } from '../styles/motion'
@@ -84,7 +88,11 @@ export function LibraryPage() {
   const [chosenShelf, setShelf] = useState<Shelf | null>(null)
   const shelf = chosenShelf ?? defaultShelf(books)
   const counts = useMemo(() => shelfCounts(books), [books])
-  const shelved = useMemo(() => booksOnShelf(books, shelf), [books, shelf])
+  const { librarySort, setLibrarySort } = useSettings()
+  const shelved = useMemo(
+    () => sortBooks(booksOnShelf(books, shelf), librarySort),
+    [books, shelf, librarySort],
+  )
 
   const patchUpload = useCallback((id: number, patch: Partial<UploadItem>) => {
     setUploads((items) => items.map((item) => (item.id === id ? { ...item, ...patch } : item)))
@@ -307,7 +315,23 @@ export function LibraryPage() {
 
         {books.length > 0 && (
           <section className="shelf">
-            <ShelfTabs value={shelf} counts={counts} onChange={setShelf} />
+            <div className="shelf__bar">
+              <ShelfTabs value={shelf} counts={counts} onChange={setShelf} />
+              <label className="shelf__sort">
+                <Icon name="sort" size={16} />
+                <select
+                  aria-label="Sort"
+                  value={librarySort}
+                  onChange={(event) => setLibrarySort(event.target.value as BookSort)}
+                >
+                  {BOOK_SORTS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <ul className="shelf__grid" aria-label="Books">
               <AnimatePresence mode="popLayout">
                 {shelved.map((book, index) => (

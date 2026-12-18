@@ -21,6 +21,8 @@ export function aBook(overrides: Partial<Book> = {}): Book {
     hasCover: false,
     status: 'PLANNED',
     finishedAt: null,
+    rating: null,
+    private: false,
     pageCount: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',

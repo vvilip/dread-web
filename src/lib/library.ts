@@ -59,3 +59,31 @@ export function progressSummary(book: Book): string {
   if (page === null) return percent
   return total ? `Page ${page} of ${total} · ${percent}` : `Page ${page} · ${percent}`
 }
+
+export type BookSort = 'RECENT' | 'FINISHED' | 'RATING' | 'TITLE' | 'ADDED'
+
+export const BOOK_SORTS: { value: BookSort; label: string }[] = [
+  { value: 'RECENT', label: 'Last read' },
+  { value: 'FINISHED', label: 'Finished' },
+  { value: 'RATING', label: 'Rating' },
+  { value: 'TITLE', label: 'Title' },
+  { value: 'ADDED', label: 'Added' },
+]
+
+const newestFirst = (a: string | null | undefined, b: string | null | undefined) =>
+  (b ?? '').localeCompare(a ?? '')
+
+const byRecent = (a: Book, b: Book) =>
+  newestFirst(a.progress?.updatedAt, b.progress?.updatedAt) || newestFirst(a.createdAt, b.createdAt)
+
+const COMPARATORS: Record<BookSort, (a: Book, b: Book) => number> = {
+  RECENT: byRecent,
+  FINISHED: (a, b) => newestFirst(a.finishedAt, b.finishedAt) || byRecent(a, b),
+  RATING: (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byRecent(a, b),
+  TITLE: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
+  ADDED: (a, b) => newestFirst(a.createdAt, b.createdAt),
+}
+
+export function sortBooks(books: Book[], sort: BookSort): Book[] {
+  return [...books].sort(COMPARATORS[sort] ?? byRecent)
+}
